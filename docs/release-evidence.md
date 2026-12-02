@@ -9,6 +9,70 @@ This is an assessment of the requirements in
 Beads contains the work assignments and current status; this report records
 the evidence and its limits at these revisions.
 
+## December 2 tar 8 upgrade (5.9.4)
+
+Engine 5.9.4 moves its exact `tar` pin from 7.5.22 to 8.0.5. On December 2 a
+runtime audit of a clean install of the published 5.9.3 package reports 18 `tar`
+advisories, 17 high and one moderate. All are fixed in 8.0.2 or later, and one of
+them, GHSA-25mm-r35j-6hgm, affects exactly 7.5.22 and later 7.x. Consumers get
+`tar` only through this pin.
+
+`tar` is used only by portable book archives in `src/book-archive.ts`, which
+creates, lists and extracts asynchronously. No engine source or script uses
+`UnpackSync` or any synchronous extraction. The archive code changed only as far
+as tar 8 needed, and pack, inspect and restore behave as before:
+
+- Packing uses strict mode, so a source file that disappears still fails the
+  export.
+- Inspection awaits each entry and reads only the bounded manifest bytes; `tar`
+  skips the bodies it does not read.
+- Restore awaits `extract({ input })` on an abortable file stream, keeps owner and
+  mode preservation disabled, checks the same inventory and still removes a partial
+  restore.
+
+Archive format 1 is unchanged. It is a single tar archive, so tar 8's rule that
+reading stops at the first null header does not affect it.
+
+Archives cross the upgrade in both directions:
+
+- `tests/fixtures/book-5.9.3-tar-7.5.22.tar.gz` was written by the published 5.9.3
+  package with `tar` 7.5.22. A test restores it under the new code, reopens it and
+  reads its file.
+- On December 2, the published 5.9.3 package (with `tar` 7.5.22) and this build
+  (with `tar` 8.0.5) each wrote a book whose file had two revisions, and each read
+  the other's archive. Inspect and restore returned the same manifest, and the
+  reopened book kept its ID, name and creation time, its head, its three revisions
+  and the file's latest bytes.
+
+`package-lock.json` loses the five packages only `tar` 7 needed: @isaacs/fs-minipass,
+chownr, minipass, minizlib and yallist. No other version moved. A clean install
+has 31 packages instead of 36, and its runtime audit goes from two vulnerable
+packages (`tar` and, through it, `videobook-engine`) to none.
+
+The release also carries the README rewritten as a pre-alpha front page, whose
+details moved into eight new docs, and the archive test change that keeps the
+suite from holding snapshot files open, written for the Windows `EBUSY` described
+under 5.9.3. The public API, the stored format and schema 28 are unchanged, no
+migration runs, and DoltLite stays at 0.51.1.
+
+Implementation commit `31c02d4` passes
+[Node 22/24 CI](https://github.com/justintanner/videobook-engine/actions/runs/46816831111),
+including the Windows archive job. Locally on Node 24, typecheck, lint and build
+pass, the functional suite passes 544 tests with 12 optional skips, and the archive
+file passes all 12 of its tests.
+
+Two local checks did not pass on the shared worker, at a load of 9 to 15 on 12
+cores. Both pass in that CI run with their limits unchanged, and unchanged 5.9.3
+behaves the same on this worker:
+
+- The large v4 catalog migration test hit its 60-second limit in the full parallel
+  run. Its file, run alone, passed 19 of 19.
+- The 1,000-clip edit budget failed, with a commit taking 1,229 ms against its limit
+  of 1,000 ms. The edit code and its test are the same in both builds. In five
+  paired rounds minutes apart, 5.9.3 failed it with commits of 1,012, 1,092 and
+  1,015 ms and passed twice; this build failed it with commits of 1,284, 1,210,
+  1,246 and 1,335 ms and passed once, in the round with the lowest load.
+
 ## November 19 artifact-work leases and node-gyp removal (5.9.3)
 
 Engine 5.9.3 keeps an artifact-work lease through media file writes. Before,
