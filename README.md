@@ -1,14 +1,30 @@
-# videobook-engine
+<h1 align="center">
+  <img src="https://raw.githubusercontent.com/justintanner/videobook-engine/main/.github/assets/banner.svg" alt="videobook-engine" width="820">
+</h1>
 
-`videobook-engine` is a local-first, Dolt-native storage engine for one
-videobook per engine root. It keeps book state, artifacts, files, metadata,
-notebook graphs, revisions, and action history in a single catalog.
+<p align="center">
+  <a href="#status"><img alt="Status: pre-alpha" src="https://img.shields.io/badge/status-pre--alpha-f0a35e?style=flat-square&labelColor=04120c"></a>
+  <a href="https://www.npmjs.com/package/videobook-engine"><img alt="npm version" src="https://img.shields.io/npm/v/videobook-engine?style=flat-square&labelColor=04120c&color=72e7aa"></a>
+  <a href="https://github.com/justintanner/videobook-engine/actions/workflows/ci.yml"><img alt="CI status" src="https://img.shields.io/github/actions/workflow/status/justintanner/videobook-engine/ci.yml?branch=main&style=flat-square&labelColor=04120c&label=CI"></a>
+  <a href="#install"><img alt="Node.js 22 or newer" src="https://img.shields.io/node/v/videobook-engine?style=flat-square&labelColor=04120c&color=72e7aa"></a>
+  <a href="#api-at-a-glance"><img alt="TypeScript, ESM" src="https://img.shields.io/badge/TypeScript-ESM-63c7d8?style=flat-square&labelColor=04120c"></a>
+</p>
 
-The temporal search, sequence, and edit-engine requirements for the Videobook
-MVP are in [docs/mvp-prd.md](docs/mvp-prd.md).
+<p align="center">
+  <a href="#install">Install</a> ·
+  <a href="#quick-start">Quick start</a> ·
+  <a href="#what-it-does">What it does</a> ·
+  <a href="#api-at-a-glance">API</a> ·
+  <a href="#documentation">Documentation</a> ·
+  <a href="#development">Development</a>
+</p>
 
-There is no project layer. A fresh engine root creates exactly one Book;
-reopening that root always returns the same book.
+> [!WARNING]
+> **videobook-engine is pre-alpha.** It is under active development: expect breaking changes to the API and the catalog schema between releases. Try it, but don't rely on it yet for data you can't recreate.
+
+`videobook-engine` is the local-first storage engine behind [Videobook](https://github.com/justintanner/videobook). One engine root holds one book. Its artifacts, files, metadata, notebook graphs, sequences and action history live in a single DoltLite catalog, and every semantic change is a revision you can inspect or restore.
+
+There is no project layer. A fresh engine root creates exactly one book; reopening that root always returns the same book.
 
 ## Install
 
@@ -16,29 +32,7 @@ reopening that root always returns the same book.
 npm install videobook-engine
 ```
 
-The engine is an ESM package for Node.js 22 or newer. Its native dependencies
-ship prebuilt binaries. DoltLite and USearch cover macOS arm64 and x64, Linux
-x64 and arm64, and Windows x64. ONNX Runtime covers the same platforms except
-macOS x64, so the local similarity models need Apple Silicon on a Mac.
-
-DoltLite and USearch run an install script that keeps the packaged prebuild
-or, on any other platform, builds the addon from source. A source build needs a
-C/C++ toolchain and runs the `node-gyp` it finds on the `PATH`; the engine does
-not install one. npm and pnpm put their own bundled `node-gyp` there: forced
-source builds of both addons on Linux x64 built and loaded under npm 12.2.2
-(`node-gyp` 13.0.0) and pnpm 10.34.9 (`node-gyp` 11.5.0). Other package managers
-were not tested; with one of them, put a `node-gyp` on the `PATH` before a
-source build, for example with `npm install -g node-gyp`. ONNX Runtime's install
-script only downloads optional CUDA libraries on Linux. npm 12 skips dependency
-install scripts unless they are allowed. The prebuilt platforms work without
-them; to allow them, for example for a source build:
-
-```bash
-npm install videobook-engine --allow-scripts=@dolthub/doltlite,usearch,onnxruntime-node
-```
-
-A consuming package can instead list the three packages under
-`allowScripts` in its `package.json`.
+The engine is an ESM package for Node.js 22 or newer. Its native dependencies ship prebuilt binaries for macOS, Linux and Windows x64. The [install notes](https://github.com/justintanner/videobook-engine/blob/main/docs/install.md) cover platform coverage, source builds and npm 12's install-script policy.
 
 ## Quick start
 
@@ -70,78 +64,18 @@ const history = engine.history.artifact(script.value.artifactId);
 engine.close();
 ```
 
-### Disposable roots (tests, benchmarks)
+`initialBookName` is required only for a new root. Later opens ignore it and return the stored book. [Book roots and names](https://github.com/justintanner/videobook-engine/blob/main/docs/book-roots.md) covers naming rules and faster disposable roots for tests.
 
-```ts
-const engine = createEngine({
-  rootDir: tmpRoot,
-  initialBookName: "test-book",
-  durableWrites: false, // PRAGMA synchronous = NORMAL instead of FULL
-});
-```
+## What it does
 
-Commits stay consistent; only the WAL tail is at risk on power loss, so
-set this only for roots you would delete anyway. Engine creation is
-measurably faster (~210ms → ~180ms per fresh root on arm64).
+- **One catalog per book.** Book state, artifacts, files, metadata, notebooks, sequences, prompts and messages share one embedded DoltLite database. Runtime state such as jobs, leases and caches lives beside it and is never versioned.
+- **Every change is a revision.** Each semantic mutation creates a Dolt revision that records its operation and write set. Restores are new forward revisions; the engine never rewrites history.
+- **Content-addressed files.** File bytes are immutable SHA-256 objects. Workspaces are disposable copies materialized on demand, so deleting one loses nothing.
+- **Notebooks and timelines.** Normalized characters, prompts and scenes, notebook graph documents, and a sequence, track and clip timeline model with transactional edit operations.
+- **Local similarity search.** Optional CLIP and CLAP embeddings for images, video and audio, plus text similarity. Models are pinned, checksum-verified and loaded from the local cache unless you allow a download.
+- **Backups and portable archives.** Snapshot an idle book into a single verified archive, or publish objects and push the catalog to remote storage.
 
-`initialBookName` is required only when `data/videobook.db` does not exist yet. On
-later opens it is optional and never changes the stored book. Rename the book
-explicitly with `await engine.book.rename("new-name")`.
-
-Project names are stored as lowercase ASCII slugs with single hyphens. Creation
-and rename normalize input such as `My Café Project` to `my-cafe-project` and
-reject input with no letters or numbers. The browser-safe
-`videobook-engine/book-slug` export provides `normalizeBookSlug` for forms and
-library uniqueness checks. Existing catalogs retain their names until the
-application converts them with `book.rename`, resolving collisions across books.
-Notebook names and artifact labels remain free text.
-
-`npm run test:package` packs the engine, installs it in a clean temporary
-project, executes this quick start from the installed README, and verifies
-that reopening the catalog preserves the book and artifact.
-
-The package bundles its pinned Transformers.js runtime and uses one external
-Sharp 0.35.5 image decoder with native ONNX dependencies. This avoids shipping
-Transformers' older Sharp dependency or requiring consumer overrides. Build
-provenance and third-party licenses are included under `dist/third-party/`.
-The package smoke checks both resolution paths, `npm ls sharp`, image
-decoding, duplicate native-library warnings, and the runtime dependency audit.
-Run `VIDEOBOOK_RUN_MODEL_E2E=1 npm run test:package` with the pinned models
-cached locally to verify packaged CLIP and CLAP inference with downloads
-disabled. ONNX dependencies are external imports in the generated runtime,
-so the source-only dependency lint excludes them from unused-dependency checks.
-
-## MVP contracts
-
-Contract version 1, introduced with schema v5 and carried by the current
-schema v28 catalog, defines the media-time, stream, transcript, sequence,
-temporal-search, edit-intent, job, and copy-forward migration boundary:
-
-```ts
-import {
-  MVP_CONTRACT_VERSION,
-  MVP_CONTRACT_FIXTURES,
-  type EditIntent,
-  type SearchPage,
-  type Sequence,
-  type SourceRange,
-} from "videobook-engine";
-```
-
-The typed fixtures cover every P0 edit operation and the main cross-repository
-projections. The equivalent checked-in JSON fixture is exported as
-`videobook-engine/fixtures/v5`. Contract objects use rational, half-open media
-ranges and immutable object-hash-qualified stream references. The legacy
-schema-v4 timeline compiles into the sequences model at import; the schema-v4
-similarity API remains a compatibility surface until it compiles into
-temporal-search semantics.
-
-See [schema-v4 migration](docs/v4-migration.md) for dry-run checks, media
-conversion, cancellation, retry, and application switching requirements.
-
-## Storage model
-
-Each engine root owns exactly one book:
+On disk, an engine root looks like this:
 
 ```text
 rootDir/
@@ -152,55 +86,7 @@ rootDir/
     <artifact UUID>/   # disposable materialized artifact files
 ```
 
-Semantic tables are committed as Dolt revisions. Runtime tables (jobs, leases,
-views, caches, settings, and logs) share the same database, match the
-versioned `runtime_%` ignore policy, and are never staged. Semantic surrogate
-identities are UUIDv7 values. Artifact labels are free-text display names and can be
-reused after hard deletion; immutable CAS objects remain available to history.
-
-The current catalog format is schema version 28. Valid catalogs at schema
-versions 22 through 27 upgrade in place. Catalogs with cells outside the fixed 64-by-8
-notebook grid are rejected, and other catalog versions require an explicit migration
-or a fresh engine root.
-
-The 36 versioned semantic tables are `engine_schema`, `book`, `artifacts`,
-`objects`, `artifact_files`, `artifact_streams`, `book_metadata`,
-`artifact_metadata`, `entities`, `artifact_tags`, `artifact_tag_dismissals`,
-`artifact_tag_snapshots`, `notebooks`, `notebook_fields`, `cells`,
-`notebook_cell_executions`, `notebook_generation_plans`,
-`notebook_run_plans`, `edges`, `runs`, `cell_references`,
-`pinned_search_results`, `transcripts`, `transcript_segments`,
-`transcript_words`, `sequences`, `sequence_tracks`, `sequence_clips`,
-`clip_links`, `clip_transforms`, `transitions`, `caption_cues`,
-`audio_waveforms`, `prompt_entries`, `messages`, and `generations`. Dolt's versioned
-`dolt_ignore` configuration table carries the local-table policy. Provenance
-is the commit log itself: every semantic commit carries its operation,
-parameters, and write set in a structured commit message, authored by the
-configured engine identity.
-
-The 24 local-only tables are `runtime_meta`, `runtime_jobs`, `job_runs`,
-`runtime_resource_leases`, `runtime_object_publications`,
-`runtime_workspace_entries`, `runtime_artifact_views`,
-`runtime_pending_tasks`, `runtime_generation_errors`, `runtime_settings`,
-`runtime_logs`, `runtime_usage`, `runtime_commit_outbox`, `runtime_index_manifests`,
-`runtime_index_generations`, `runtime_index_coverage`,
-`runtime_media_segments`, `runtime_segment_text`,
-`runtime_segment_embeddings`, `runtime_segment_fingerprints`,
-`runtime_index_batches`, `runtime_similarity_embeddings`,
-`runtime_text_similarity_documents`, and `runtime_text_similarity_chunks`.
-
-See [the complete engine layout](docs/engine-layout.md) for every schema
-column, relationship, index, runtime/CAS structure, current editing contract,
-and the additional normalized structures a full non-linear editor will need.
-
-## Artifacts, labels, and identity
-
-Artifacts are identified by `artifact_id` (UUIDv7) — the only reference
-handle. An optional free-text `label` exists purely for display: it is
-non-unique, never parsed, and never used to look anything up. Media content
-is addressed by `object_hash` in the CAS.
-
-## API surface
+## API at a glance
 
 - `engine.book` — `get()` and `rename(name)` for the singleton book
 - `engine.artifacts` — create, list, get, rename (relabel), and delete
@@ -222,190 +108,49 @@ is addressed by `object_hash` in the CAS.
 - `engine.storage` — object publication and catalog backup
 - `engine.similarity` — optional local media and text similarity
 
-Browser clients can import tag normalization and limits from
-`videobook-engine/tag-values` without loading the engine's native dependencies.
+Public domain operations return `Result<T, EngineError>`. Browser clients can import `videobook-engine/tag-values` and `videobook-engine/book-slug` without loading the native dependencies.
 
-All APIs operate in the engine's one book. No method accepts or returns a
-project ID.
+## Documentation
 
-### Full API benchmark
+| | Page | What it covers |
+|---|------|----------------|
+| **Guides** | [Install notes](https://github.com/justintanner/videobook-engine/blob/main/docs/install.md) | Platform coverage, source builds, install scripts and what the package bundles |
+| | [Book roots and names](https://github.com/justintanner/videobook-engine/blob/main/docs/book-roots.md) | One book per root, name slugs, disposable roots and artifact identity |
+| | [API surface](https://github.com/justintanner/videobook-engine/blob/main/docs/api.md) | Every API group, delete semantics and the API benchmark |
+| | [Revisions and restores](https://github.com/justintanner/videobook-engine/blob/main/docs/revisions.md) | Inspecting history, forward restores and future forks |
+| | [Similarity](https://github.com/justintanner/videobook-engine/blob/main/docs/similarity.md) | Media and text similarity, offline models and local-media scopes |
+| | [Backups](https://github.com/justintanner/videobook-engine/blob/main/docs/backups.md) | Portable book archives and remote object and catalog backup |
+| **Reference** | [Storage model](https://github.com/justintanner/videobook-engine/blob/main/docs/storage-model.md) | The on-disk layout and the versioned and local-only tables |
+| | [Engine layout](https://github.com/justintanner/videobook-engine/blob/main/docs/engine-layout.md) | Every schema column, relationship and index, and the merge policy |
+| | [MVP contracts](https://github.com/justintanner/videobook-engine/blob/main/docs/mvp-contracts.md) | The versioned media-time, sequence, search and edit contracts |
+| | [Schema-v4 migration](https://github.com/justintanner/videobook-engine/blob/main/docs/v4-migration.md) | Dry runs, media conversion and switching an application over |
+| | [Media limits](https://github.com/justintanner/videobook-engine/blob/main/docs/media-limits.md) | Bounds on local media decoding for search and similarity |
+| | [Semantic durability](https://github.com/justintanner/videobook-engine/blob/main/docs/semantic-durability.md) | How semantic commits recover after a crash |
+| **Models** | [Model revisions](https://github.com/justintanner/videobook-engine/blob/main/docs/model-revisions.md) | Pinning custom similarity models and reusing them offline |
+| | [Model integrity](https://github.com/justintanner/videobook-engine/blob/main/docs/model-integrity.md) | Checksum verification and cache repair |
+| | [Model isolation](https://github.com/justintanner/videobook-engine/blob/main/docs/model-isolation.md) | Running local models in isolated worker processes |
+| | [Model download policy](https://github.com/justintanner/videobook-engine/blob/main/docs/model-download-policy.md) | When the engine may download a model |
+| | [Search provider consent](https://github.com/justintanner/videobook-engine/blob/main/docs/search-provider-consent.md) | Network capabilities and consent for injected providers |
+| **Project** | [Edit performance](https://github.com/justintanner/videobook-engine/blob/main/docs/edit-performance.md) | Edit preview and commit latency distributions |
+| | [Temporal search performance](https://github.com/justintanner/videobook-engine/blob/main/docs/temporal-search-performance.md) | The 100,000-moment search benchmark and its baseline |
+| | [DoltLite staging](https://github.com/justintanner/videobook-engine/blob/main/docs/doltlite-staging.md) | The pinned DoltLite dependency and native merge verification |
+| | [Release evidence](https://github.com/justintanner/videobook-engine/blob/main/docs/release-evidence.md) | What was verified for each published release |
+| | [MVP requirements](https://github.com/justintanner/videobook-engine/blob/main/docs/mvp-prd.md) | Temporal search, sequence and edit-engine requirements |
 
-For the separate 100,000-moment temporal search workload, run
-`npm run benchmark:temporal -- --output /tmp/temporal-search.json --assert`.
-See [the measurement method and initial baseline](docs/temporal-search-performance.md)
-for workload limits, fixture reuse, and the outstanding latency gate.
-
-The deterministic benchmark exercises every top-level `Engine` API group,
-reports latency distributions per operation, and identifies the smallest set
-of operations responsible for at least 80% of measured time:
+## Development
 
 ```bash
-npm run benchmark:api
-npm run benchmark:api -- --json --output /tmp/videobook-api-benchmark.json
-npm run benchmark:api:smoke
+npm ci
+npm run typecheck
+npm run lint
+npm test
+npm run build
 ```
 
-The default workload creates 40 artifacts, indexes 2,000 temporal moments, and
-repeats the read paths 100 times. Use `--artifacts`, `--moments`, and `--reads`
-to select a different workload; use `--retain-fixture` to keep the generated
-engine root for inspection.
+Tests use real embedded Dolt databases and temporary filesystems. `npm run test:package` packs the engine, installs it in a clean temporary project and runs the quick start above from the installed README.
 
-Deleting an artifact or entity that is referenced by a live cell or clip
-returns `IN_USE` with `details.references`. Deleting a notebook cascades
-its owned cells, edges, and terminal runs. There are no tombstone rows.
+## Status
 
-## Revisions and restores
-
-Every semantic mutation creates a Dolt revision. Use a revision hash (or an
-unambiguous prefix) to inspect or restore state:
-
-```ts
-const revisions = engine.history.revisions();
-
-await engine.history.restoreArtifact(artifactId, revisions[0]!.hash);
-
-await engine.history.restore(revisions[0]!.hash);
-```
-
-`restoreArtifact` keeps the artifact UUID stable and restores its files,
-metadata, and waveform as a new forward revision. Retained file records are
-updated in place so immutable streams and transcripts keep their references.
-If a stream references a file absent from the target revision, the restore
-returns `IN_USE` without changing the artifact. `restore` mechanically
-reloads every semantic table from its `dolt_at_*` projection at the target
-revision — book metadata, artifacts and files, entities, notebooks, sequences,
-prompts, messages, and the rest — so the restored state is exactly the state
-that revision recorded. Runtime work is invalidated and active jobs are
-aborted during a restore.
-
-## Future forks
-
-Schema v18 adds independently mergeable notebook workflow rows while retaining
-the stable identities and normalized boundaries introduced in v17. A fork is a
-separate catalog copy in another namespace,
-keeps the same `bookId`, and can open a pull request against the upstream
-`main` branch. User, origin, fork, and pull-request APIs are intentionally not
-part of this release; an open engine still accepts only its local `main`
-branch. Because provenance lives in authored Dolt commits rather than
-engine-owned meta-history tables, merging a fork never requires merging a
-parallel audit graph.
-
-## Similarity
-
-Custom remote similarity models require a full commit SHA in `modelRevision`; their vectors are isolated by repository and revision. Built-in defaults keep their existing pins. Older compatibility image/video vector caches require reindexing because they cannot distinguish custom models from the default; temporal indexes retain their identities. See [model revisions](docs/model-revisions.md) for custom configuration, offline reuse, and local directories.
-
-Injected providers must explicitly declare network capabilities; remote access requires application-owned consent. See [search provider consent](docs/search-provider-consent.md) for registration, revocation, and the migration for existing custom providers.
-
-Similarity is opt-in. Provide a media embedding provider or use the built-in
-local CLIP configuration. Text similarity is enabled separately.
-
-Local model loaders, including temporal CLIP/CLAP providers, use cached files by default. Downloads require `allowModelDownload: true` during an explicit preparation step. Missing cached models return `OFFLINE`; after preparing the models, reopen providers with downloads disabled or omitted for offline use. Built-in model revisions remain pinned during file discovery and loading.
-
-Model files are checksum-verified before inference, including cached files and external ONNX weights. Corrupted files fail with `MODEL_UNAVAILABLE`. Built-in caches can be verified offline; custom remote-model caches without integrity metadata require explicit preparation. See [model integrity](docs/model-integrity.md) for verification, cache repair, and supported upstream metadata.
-
-Search, similarity indexing, edits, and history restoration do not implicitly
-download missing media from a configured object store. Application workflows
-that read media through several Engine APIs can apply the same per-book policy:
-
-```ts
-const result = await engine.withLocalMedia(async () => {
-  return engine.files.manifest(artifactId);
-});
-```
-
-The scope follows asynchronous calls and is isolated from concurrent explicit
-reads and other Engine instances. Missing bytes return `MEDIA_MISSING` with the
-object hash; retrieve them explicitly through `engine.files.read` outside the
-scope before retrying. History restoration commits the requested metadata and
-defers workspace hydration when bytes are missing or forgotten.
-
-`withLocalMedia` controls implicit object downloads. It does not sandbox arbitrary
-callback networking or disable explicit backup, and model/provider network
-access continues to follow the separate preparation and consent policies above.
-
-
-```ts
-const engine = createEngine({
-  rootDir: ".videobook",
-  initialBookName: "Reference Library",
-  similarity: {
-    audio: {},
-    text: {},
-  },
-});
-
-await engine.similarity.index(imageArtifactId);
-await engine.similarity.index(similarImageArtifactId);
-
-const matches = await engine.similarity.findSimilar(imageArtifactId, {
-  limit: 10,
-  minScore: 0.7,
-});
-```
-
-Image, video, and audio sources must be named `original.<extension>`. Audio
-similarity is opt-in through `similarity.audio` and uses local CLAP embeddings
-without Python. Supported audio extensions are MP3, WAV, OGG, FLAC, AAC, and
-M4A. Text similarity supports `original.md`, `original.txt`, and
-`original.json` for `script`, `character`, `prompt`, `scene`, and `final`
-artifacts. All similarity queries search the single book-wide pool while
-preserving media kind and embedding-space boundaries.
-
-## Backups
-
-### Portable book archives
-
-`engine.storage.snapshot()` captures an idle book without closing the live
-engine. It briefly fences semantic writes and new jobs while pinning immutable objects and
-taking a consistent database snapshot. Queued/running jobs, pending provider
-tasks, and active media leases reject the snapshot. Other books remain usable.
-
-```ts
-import { packBookArchive, releaseBookSnapshot, restoreBookArchive } from "videobook-engine";
-
-const snapshot = await engine.storage.snapshot();
-try {
-  const archive = await packBookArchive(snapshot.rootDir, "/exports/story.videobook.tar.gz");
-  console.log(archive.path, archive.sha256);
-} finally {
-  await releaseBookSnapshot(snapshot.rootDir);
-}
-await restoreBookArchive("/exports/story.videobook.tar.gz", "/staging/restored-story");
-```
-
-Archive format 1 contains `manifest.json`, `catalog.db`, and one
-`objects/<sha256>` entry per non-forgotten object. The manifest declares the
-book identity, semantic HEAD, engine/schema versions, and every object's size
-and SHA-256. The catalog retains Dolt history and runtime records; source
-catalog remotes, publication receipts for remote storage, and workspace cache
-entries are removed. Credentials, model caches, and duplicate workspaces are
-outside the format. Missing non-forgotten objects fail export; forgotten media
-remains forgotten. Workspaces materialize from canonical objects on demand.
-
-`inspectBookArchive()` checks the versioned manifest and inventory without
-publishing a book. `restoreBookArchive()` requires a new destination directory,
-streams extraction, verifies catalog integrity and object checksums, and removes
-incomplete restoration on failure. It rejects incompatible schemas, active
-work, links, duplicate/unexpected paths, and inventory mismatches. Packing and
-restoration accept an optional `{ signal }` for cancellation. A completed
-archive never overwrites an existing output file. Compression runs after the
-snapshot fence is released, so later source edits do not change the archive.
-
-`createBookImportWorkspace()` and `releaseBookImportWorkspace()` provide
-library-local staging; `cleanupBookImportWorkspaces()` recovers staging left
-by dead owners. The application reserves identity/name, atomically adopts a
-validated restoration, and uses `BOOK_AUTOMATION_PAUSED_KEY` to pause imported
-automatic work before making it visible.
-
-Configure `remoteObjects` to publish content-addressed objects and
-`catalogBackup` to push the Dolt catalog. `engine.storage.backup()` publishes
-objects first, then pushes the catalog, so a restored catalog never points to
-objects that have not been uploaded.
-
-Missing local objects are downloaded through `ContentStore.downloadFile` into
-unique temporary files. The engine streams a SHA-256 check before publishing the
-requested object path or materializing it into a workspace. A mismatch returns
-`OBJECT_UNAVAILABLE` with `details.reason = "checksum_mismatch"`; failed staging
-files are removed and a later valid download can be retried. A concurrent forget
-prevents the downloaded bytes from being published. This check applies to new
-remote downloads; it does not rehash every existing local object on every read.
+- **Pre-alpha.** The API and the catalog schema still change between releases. Recent catalog versions upgrade in place; the [storage model](https://github.com/justintanner/videobook-engine/blob/main/docs/storage-model.md) says which.
+- **Platforms.** macOS arm64 and x64, Linux x64 and arm64, and Windows x64. The local similarity models need Apple Silicon on a Mac.
+- **Built for Videobook.** The engine is developed alongside [Videobook](https://github.com/justintanner/videobook), which is its main consumer.

@@ -1,0 +1,107 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1280 320" width="1280" height="320" role="img" aria-labelledby="title desc">
+  <title id="title">videobook-engine</title>
+  <desc id="desc">Version-controlled storage for media notebooks: local-first, DoltLite revisions, content-addressed media.</desc>
+  <defs>
+    <linearGradient id="surface" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#07190f"/>
+      <stop offset="1" stop-color="#030907"/>
+    </linearGradient>
+    <radialGradient id="glow" cx="0.16" cy="0.22" r="0.62">
+      <stop offset="0" stop-color="#72e7aa" stop-opacity="0.17"/>
+      <stop offset="1" stop-color="#72e7aa" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="night" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#071a33"/>
+      <stop offset="1" stop-color="#1fb6d6"/>
+    </linearGradient>
+    <linearGradient id="dusk" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#16213f"/>
+      <stop offset="1" stop-color="#f0a35e"/>
+    </linearGradient>
+    <linearGradient id="neon" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#06202b"/>
+      <stop offset="1" stop-color="#19c5b4"/>
+    </linearGradient>
+    <marker id="arrow" viewBox="0 0 8 8" refX="6.4" refY="4" markerWidth="7" markerHeight="7" orient="auto">
+      <path d="M0.8 0.8 6.8 4 0.8 7.2z" fill="#63c7d8"/>
+    </marker>
+    <g id="object">
+      <rect width="44" height="40" rx="5" fill="#06150e" stroke="#65be91" stroke-opacity="0.45"/>
+      <rect x="7" y="28" width="20" height="4" rx="2" fill="#557764"/>
+    </g>
+    <g id="row">
+      <rect x="12" width="34" height="5" rx="2.5" fill="#63c7d8"/>
+      <rect x="54" width="96" height="5" rx="2.5" fill="#a9d6bf" fill-opacity="0.6"/>
+      <circle cx="204" cy="2.5" r="3" fill="#72e7aa"/>
+    </g>
+  </defs>
+
+  <rect width="1280" height="320" rx="18" fill="url(#surface)"/>
+  <rect width="1280" height="320" rx="18" fill="url(#glow)"/>
+  <rect x="0.5" y="0.5" width="1279" height="319" rx="17.5" fill="none" stroke="#72e7aa" stroke-opacity="0.3"/>
+
+  <g transform="translate(64 88) scale(2)" fill="none" stroke="#72e7aa" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">
+    <ellipse cx="12" cy="5" rx="9" ry="3"/>
+    <path d="M3 5v14a9 3 0 0 0 18 0V5"/>
+    <path d="M3 12a9 3 0 0 0 18 0"/>
+  </g>
+  <g font-family="ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, 'Liberation Mono', monospace">
+    <text x="128" y="128" font-size="46" font-weight="600" fill="#72e7aa" letter-spacing="-0.5">videobook-engine</text>
+    <text x="64" y="194" font-size="23" fill="#c6f2d8">Version-controlled storage for media notebooks</text>
+    <text x="64" y="236" font-size="16" fill="#7fb89a" letter-spacing="0.4">local-first  ·  DoltLite revisions  ·  content-addressed media</text>
+  </g>
+
+  <g transform="translate(744 52)">
+    <path d="M110 22C110 -12 380 -14 380 12" fill="none" stroke="#63c7d8" stroke-width="1.5" stroke-dasharray="4 4" marker-end="url(#arrow)"/>
+    <path d="M20 30H380" stroke="#65be91" stroke-opacity="0.7" stroke-width="1.5"/>
+    <g fill="#04120c" stroke="#65be91" stroke-width="1.5">
+      <circle cx="20" cy="30" r="6.5"/>
+      <circle cx="110" cy="30" r="6.5" stroke="#63c7d8"/>
+      <circle cx="200" cy="30" r="6.5"/>
+      <circle cx="290" cy="30" r="6.5"/>
+    </g>
+    <circle cx="380" cy="30" r="11" fill="none" stroke="#72e7aa" stroke-opacity="0.45"/>
+    <circle cx="380" cy="30" r="6.5" fill="#72e7aa"/>
+    <g fill="#557764">
+      <rect x="6" y="44" width="28" height="4" rx="2"/>
+      <rect x="96" y="44" width="28" height="4" rx="2"/>
+      <rect x="186" y="44" width="28" height="4" rx="2"/>
+      <rect x="276" y="44" width="28" height="4" rx="2"/>
+    </g>
+    <rect x="366" y="44" width="28" height="4" rx="2" fill="#72e7aa"/>
+
+    <path d="M380 41v15a4 4 0 0 1-4 4H118a4 4 0 0 0-4 4v8" fill="none" stroke="#72e7aa" stroke-width="1.5" stroke-opacity="0.85"/>
+    <path d="M372 60v12" fill="none" stroke="#72e7aa" stroke-width="1.5" stroke-opacity="0.85"/>
+    <circle cx="114" cy="72" r="3" fill="#72e7aa"/>
+    <circle cx="372" cy="72" r="3" fill="#72e7aa"/>
+
+    <g transform="translate(0 72)">
+      <rect width="228" height="150" rx="8" fill="#07150e" stroke="#65be91" stroke-opacity="0.6"/>
+      <rect x="12" y="14" width="64" height="6" rx="3" fill="#72e7aa"/>
+      <rect x="84" y="14" width="40" height="6" rx="3" fill="#557764"/>
+      <path d="M0 34h228" stroke="#65be91" stroke-opacity="0.3"/>
+      <use href="#row" y="50"/>
+      <path d="M12 66h204" stroke="#65be91" stroke-opacity="0.16"/>
+      <use href="#row" y="77"/>
+      <path d="M12 93h204" stroke="#65be91" stroke-opacity="0.16"/>
+      <use href="#row" y="104"/>
+      <path d="M12 120h204" stroke="#65be91" stroke-opacity="0.16"/>
+      <use href="#row" y="131"/>
+    </g>
+
+    <g transform="translate(262 72)">
+      <rect width="44" height="40" rx="5" fill="url(#neon)" stroke="#65be91" stroke-opacity="0.6"/>
+      <rect x="54" width="44" height="40" rx="5" fill="url(#dusk)" stroke="#65be91" stroke-opacity="0.6"/>
+      <rect x="108" width="44" height="40" rx="5" fill="url(#night)" stroke="#72e7aa" stroke-opacity="0.9"/>
+      <use href="#object" x="162"/>
+      <use href="#object" y="55"/>
+      <rect x="54" y="55" width="44" height="40" rx="5" fill="url(#night)" stroke="#65be91" stroke-opacity="0.6"/>
+      <use href="#object" x="108" y="55"/>
+      <rect x="162" y="55" width="44" height="40" rx="5" fill="url(#neon)" stroke="#65be91" stroke-opacity="0.6"/>
+      <rect y="110" width="44" height="40" rx="5" fill="url(#dusk)" stroke="#65be91" stroke-opacity="0.6"/>
+      <use href="#object" x="54" y="110"/>
+      <rect x="108" y="110" width="44" height="40" rx="5" fill="#06150e" fill-opacity="0.5" stroke="#65be91" stroke-opacity="0.22" stroke-dasharray="3 4"/>
+      <rect x="162" y="110" width="44" height="40" rx="5" fill="#06150e" fill-opacity="0.5" stroke="#65be91" stroke-opacity="0.22" stroke-dasharray="3 4"/>
+    </g>
+  </g>
+</svg>
