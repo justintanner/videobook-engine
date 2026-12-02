@@ -174,7 +174,7 @@ export async function packBookArchive(rootDir: string, outputPath: string, optio
   await mkdir(dirname(path), { recursive: true });
   const temporary = `${path}.${randomUUID()}.tmp`;
   try {
-    await pipeline(tarCreate({ cwd: rootDir, gzip: true, portable: true, noMtime: true, noPax: true, jobs: 2 },
+    await pipeline(tarCreate({ cwd: rootDir, gzip: true, portable: true, noMtime: true, noPax: true, jobs: 2, strict: true },
       ["manifest.json", "catalog.db", ...manifest.objects.map((object) => `objects/${object.sha256}`)]),
     createWriteStream(temporary, { flags: "wx" }), { signal: options.signal });
     const result = { path, ...await fileDigest(temporary), manifest };
@@ -194,25 +194,20 @@ function expectedEntries(manifest: BookArchiveManifest): Map<string, number> {
 
 export async function inspectBookArchive(path: string): Promise<BookArchiveManifest> {
   const entries = new Map<string, number>();
-  const chunks: Buffer[] = [];
-  let problem = "";
-  let manifestSize = 0;
-  await tarList({ file: path, strict: true, onReadEntry(entry) {
+  let manifestJson: string | undefined;
+  await tarList({ file: path, strict: true, async onEntry(entry) {
     if (entry.type !== "File" || !/^(manifest\.json|catalog\.db|objects\/[a-f0-9]{64})$/.test(entry.path)
       || entries.has(entry.path) || !Number.isSafeInteger(entry.size) || entry.size < 0) {
-      problem = `Unsafe or duplicate archive entry: ${entry.path}`;
+      invalid(`Unsafe or duplicate archive entry: ${entry.path}`);
     }
     entries.set(entry.path, entry.size);
     if (entry.path === "manifest.json") {
-      entry.on("data", (chunk: Buffer) => {
-        manifestSize += chunk.length;
-        if (manifestSize <= MANIFEST_LIMIT) chunks.push(chunk);
-      });
-    } else entry.resume();
+      if (entry.size > MANIFEST_LIMIT) invalid("Missing or oversized archive manifest");
+      manifestJson = Buffer.from(await entry.bytes()).toString("utf8");
+    }
   } });
-  if (problem) invalid(problem);
-  if (!entries.has("manifest.json") || manifestSize > MANIFEST_LIMIT) invalid("Missing or oversized archive manifest");
-  const manifest = parseManifest(JSON.parse(Buffer.concat(chunks).toString("utf8")));
+  if (manifestJson === undefined) return invalid("Missing or oversized archive manifest");
+  const manifest = parseManifest(JSON.parse(manifestJson));
   entries.delete("manifest.json");
   const expected = expectedEntries(manifest);
   if (entries.size !== expected.size || [...expected].some(([name, size]) => entries.get(name) !== size)) {
@@ -230,10 +225,11 @@ export async function restoreBookArchive(archivePath: string, rootDir: string, o
     expected.set("manifest.json", -1);
     const seen = new Set<string>();
     let problem = "";
-    await pipeline(createReadStream(archivePath), tarExtract({ cwd: rootDir, strict: true, preserveOwner: false, noChmod: true,
+    await tarExtract({ input: createReadStream(archivePath, { signal: options.signal }), cwd: rootDir,
+      strict: true, preserveOwner: false, chmod: false,
       filter(path, entry) {
         const size = expected.get(path);
-        if (!("type" in entry) || entry.type !== "File" || size === undefined || seen.has(path)
+        if (entry.type !== "File" || size === undefined || seen.has(path)
           || (size === -1 ? entry.size > MANIFEST_LIMIT : entry.size !== size)) {
           problem = `Unsafe or changed archive entry: ${path}`;
           return false;
@@ -241,7 +237,8 @@ export async function restoreBookArchive(archivePath: string, rootDir: string, o
         seen.add(path);
         return true;
       },
-    }), { signal: options.signal });
+    });
+    options.signal?.throwIfAborted();
     if (problem || seen.size !== expected.size) invalid(problem || "Incomplete archive");
     const extracted = parseManifest(JSON.parse(await readFile(join(rootDir, "manifest.json"), "utf8")));
     if (JSON.stringify(extracted) !== JSON.stringify(manifest)) invalid("Archive changed during import");

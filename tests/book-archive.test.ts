@@ -3,6 +3,7 @@ import { createHash } from "node:crypto";
 import { tmpdir } from "node:os";
 import { setImmediate as nextTurn } from "node:timers/promises";
 import { isAbsolute, join, relative, sep } from "node:path";
+import { fileURLToPath } from "node:url";
 import { create as tarCreate } from "tar";
 import { DatabaseSync } from "@dolthub/doltlite";
 import { closeCatalogDatabase } from "../src/catalog-close.js";
@@ -79,6 +80,22 @@ async function snapshot(engine: Engine) {
 }
 
 describe("portable book archives", () => {
+  it("restores a book packed by videobook-engine 5.9.3 with tar 7.5.22", async () => {
+    const archive = fileURLToPath(new URL("./fixtures/book-5.9.3-tar-7.5.22.tar.gz", import.meta.url));
+    const root = await mkdtemp(join(tmpdir(), "archive-compat-"));
+    roots.push(root);
+    const target = join(root, "restored");
+    const manifest = await restoreBookArchive(archive, target);
+    expect(manifest.engineVersion).toBe("5.9.3");
+    const restored = createEngine({ rootDir: target });
+    engines.push(restored);
+    await restored.ready;
+    expect(restored.book.get().name).toBe("archive-compatibility");
+    expect(restored.head).toBe(manifest.head);
+    const [artifact] = restored.artifacts.list();
+    expect(value(await restored.files.read(artifact!.artifactId, "note.txt")).toString()).toBe("Written with videobook-engine 5.9.3\n");
+  });
+
   it("keeps reads available and serializes edits behind a live snapshot", async () => {
     const { engine } = await fixture();
     const original = engine.book.get();
