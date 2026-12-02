@@ -73,6 +73,36 @@ behaves the same on this worker:
   1,015 ms and passed twice; this build failed it with commits of 1,284, 1,210,
   1,246 and 1,335 ms and passed once, in the round with the lowest load.
 
+### Publication
+
+[`videobook-engine@5.9.4`](https://www.npmjs.com/package/videobook-engine/v/5.9.4)
+is published as npm `latest` from source
+`7739432a4f968934bf39d281561b9fb2d9060d3b`, tagged `v5.9.4`.
+[Node 22/24 CI](https://github.com/justintanner/videobook-engine/actions/runs/46876660502)
+passes for that exact source on its first attempt, including the two checks above
+and the Windows archive job.
+
+The registry archive is byte-identical to the tested package: 2,606,791 bytes,
+SHA256 `223d0749f2ae053a6b98990eb27feda56953ac24966ab91a46d7c6c83be17773`, npm
+integrity
+`sha512-bTK9frorY9pBk+PEPK0sIq5gH42MgH7K4d4+6SN6E4hJUUwmjzurxCmvbegIhDU0AZA0tbph1R7FZfhyCnI1WQ==`.
+Against the registry 5.9.3 archive it differs only in `dist/book-archive.js`, the
+source maps for that file and for `dist/book-archive.d.ts`, `README.md`, two
+existing docs, the eight new docs and `package.json`, which changes the version
+and the `tar` pin.
+
+A clean public registry install with no token in the environment and an empty npm
+cache passes ZIP security, browser exports, tags and reopen, remote checksums,
+README usage, the full-catalog, runtime, index and job-ID probes, media decode and
+a zero-vulnerability runtime audit. This check does not run the optional cached
+CLIP/CLAP inference tests. A separate install of `videobook-engine@5.9.4` from
+the registry, also with an empty cache, has 31 packages, resolves `tar` 8.0.5 and
+has a runtime audit with zero findings.
+
+Before publishing, a write check with the publishing credential added the dist-tag
+`release-check` to 5.9.3; the registry refused its removal with `E403`. That tag
+still points at 5.9.3 and is left for the package owner to remove.
+
 ## November 19 artifact-work leases and node-gyp removal (5.9.3)
 
 Engine 5.9.3 keeps an artifact-work lease through media file writes. Before,
