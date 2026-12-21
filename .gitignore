@@ -9,3 +9,6 @@ dist/
 
 # Beads / Dolt files (added by bd init)
 .beads/proxieddb/
+
+# Claude Code: one person's approved commands for this project, never committed
+.claude/settings.local.json
