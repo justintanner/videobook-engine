@@ -489,7 +489,7 @@ describe("relocated notebooks, streams, status, settings, and logs", () => {
     engine.close();
   });
 
-  it("exposes initialize, schema check, and empty temporal provider lists", async () => {
+  it("exposes initialize, schema check, and empty search statistics", async () => {
     const { engine } = await setup();
     await engine.initialize();
     expect(engine.jobs.checkSchema()).toMatchObject({
@@ -497,8 +497,7 @@ describe("relocated notebooks, streams, status, settings, and logs", () => {
       currentVersion: 28,
       supportedVersion: 28,
     });
-    expect(engine.temporalSearch.providers.list()).toEqual([]);
-    expect(engine.temporalSearch.manifests.list()).toEqual([]);
+    expect(engine.search.stats()).toEqual({ artifacts: 0, entries: 0 });
     const reaper = engine.jobs.startReaper({ intervalMs: 60_000 });
     reaper.stop();
     engine.close();

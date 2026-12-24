@@ -299,7 +299,7 @@ export async function migrateV4(
       conversion: {
         version: 3,
         timeline: convertedTimeline,
-        similarity: "runtime-v4-discarded; v5-reindex-required",
+        similarity: "runtime-v4-discarded; text-search-reindex-required",
         jobs: "legacy job history remains in source audit; v5 runtime job IDs start fresh",
         sourceRoot,
         notebooks: notebooks.decisions,
@@ -469,7 +469,7 @@ function migrationIssues(
       code: "REINDEX_REQUIRED",
       severity: "warning",
       resource: `book:${bookId}`,
-      message: "Schema-v4 similarity rows are discarded and rebuilt under v5 manifests",
+      message: "Schema-v4 similarity rows are discarded; text search is rebuilt",
     });
   }
   return issues;

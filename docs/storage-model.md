@@ -37,16 +37,14 @@ is the commit log itself: every semantic commit carries its operation,
 parameters, and write set in a structured commit message, authored by the
 configured engine identity.
 
-The 24 local-only tables are `runtime_meta`, `runtime_jobs`, `job_runs`,
+The 15 local-only tables are `runtime_meta`, `runtime_jobs`, `job_runs`,
 `runtime_resource_leases`, `runtime_object_publications`,
 `runtime_workspace_entries`, `runtime_artifact_views`,
 `runtime_pending_tasks`, `runtime_generation_errors`, `runtime_settings`,
-`runtime_logs`, `runtime_usage`, `runtime_commit_outbox`, `runtime_index_manifests`,
-`runtime_index_generations`, `runtime_index_coverage`,
-`runtime_media_segments`, `runtime_segment_text`,
-`runtime_segment_embeddings`, `runtime_segment_fingerprints`,
-`runtime_index_batches`, `runtime_similarity_embeddings`,
-`runtime_text_similarity_documents`, and `runtime_text_similarity_chunks`.
+`runtime_logs`, `runtime_usage`, `runtime_commit_outbox`,
+`runtime_search_artifacts`, and `runtime_search_text`. Opening a catalog
+drops the vector and temporal index tables that releases through 5.9.4 kept
+([Search](search.md)).
 
 See [the complete engine layout](engine-layout.md) for every schema
 column, relationship, index, runtime/CAS structure, current editing contract,

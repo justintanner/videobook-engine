@@ -92,17 +92,26 @@ export const RUNTIME_TABLES = [
   "runtime_logs",
   "runtime_usage",
   "runtime_commit_outbox",
-  "runtime_index_manifests",
-  "runtime_index_generations",
-  "runtime_index_coverage",
-  "runtime_media_segments",
+  "runtime_search_artifacts",
+  "runtime_search_text",
+] as const;
+
+/**
+ * Runtime tables of the removed vector and temporal search indexes, children
+ * before parents. An existing catalog still carries them; opening drops them.
+ */
+export const OBSOLETE_RUNTIME_TABLES = [
   "runtime_segment_text",
   "runtime_segment_embeddings",
   "runtime_segment_fingerprints",
+  "runtime_media_segments",
+  "runtime_index_coverage",
   "runtime_index_batches",
-  "runtime_similarity_embeddings",
-  "runtime_text_similarity_documents",
+  "runtime_index_generations",
+  "runtime_index_manifests",
   "runtime_text_similarity_chunks",
+  "runtime_text_similarity_documents",
+  "runtime_similarity_embeddings",
 ] as const;
 
 export const CELLS_TABLE_DEFINITION = `
@@ -740,26 +749,6 @@ export const SEMANTIC_SCHEMA_SQL = `
     ON generations(notebook_id, cell_id, created_at);
 `;
 
-const RUNTIME_SIMILARITY_SCHEMA_SQL = `
-  CREATE TABLE IF NOT EXISTS runtime_similarity_embeddings (
-    id INTEGER PRIMARY KEY AUTOINCREMENT,
-    artifact_id TEXT NOT NULL,
-    kind TEXT NOT NULL CHECK (kind IN ('image', 'video', 'audio')),
-    source_path TEXT NOT NULL,
-    object_hash TEXT NOT NULL,
-    embedding_space TEXT NOT NULL,
-    dimensions INTEGER NOT NULL,
-    vector_blob BLOB NOT NULL,
-    frame_count INTEGER,
-    updated_at INTEGER NOT NULL,
-    UNIQUE(artifact_id, embedding_space)
-  );
-  CREATE INDEX IF NOT EXISTS runtime_similarity_kind
-    ON runtime_similarity_embeddings(kind, embedding_space, updated_at);
-  CREATE INDEX IF NOT EXISTS runtime_similarity_object
-    ON runtime_similarity_embeddings(object_hash, embedding_space);
-`;
-
 // Added to runtime_usage after engine 5.7.1. Runtime tables are never versioned,
 // so every catalog gains these in place at open, with no schema-version bump and
 // no Dolt commit. The indexes need the columns, so they cannot join the script below.
@@ -943,174 +932,29 @@ export const RUNTIME_SCHEMA_SQL = `
     created_at INTEGER NOT NULL
   );
 
-  CREATE TABLE IF NOT EXISTS runtime_index_manifests (
-    manifest_id TEXT PRIMARY KEY,
-    provider TEXT NOT NULL,
-    model_id TEXT NOT NULL,
-    model_revision TEXT NOT NULL,
-    license TEXT,
-    embedding_space TEXT NOT NULL,
-    dimensions INTEGER NOT NULL CHECK (dimensions > 0),
-    modalities_json TEXT NOT NULL,
-    supported_languages_json TEXT NOT NULL,
-    preprocessing_version TEXT NOT NULL,
-    extractor_version TEXT NOT NULL,
-    created_at INTEGER NOT NULL
-  );
-
-  CREATE TABLE IF NOT EXISTS runtime_index_generations (
-    embedding_space TEXT NOT NULL,
-    generation TEXT NOT NULL,
-    manifest_id TEXT NOT NULL
-      REFERENCES runtime_index_manifests(manifest_id) ON DELETE RESTRICT,
-    state TEXT NOT NULL CHECK (state IN ('building','active','retired')),
-    activated_at INTEGER,
-    created_at INTEGER NOT NULL,
-    PRIMARY KEY(embedding_space, generation)
-  );
-  CREATE UNIQUE INDEX IF NOT EXISTS runtime_index_generation_active
-    ON runtime_index_generations(embedding_space)
-    WHERE state='active';
-
-  CREATE TABLE IF NOT EXISTS runtime_index_coverage (
-    artifact_id TEXT NOT NULL,
+  CREATE TABLE IF NOT EXISTS runtime_search_artifacts (
+    artifact_id TEXT PRIMARY KEY,
     object_hash TEXT NOT NULL,
-    manifest_id TEXT NOT NULL
-      REFERENCES runtime_index_manifests(manifest_id) ON DELETE CASCADE,
-    generation TEXT NOT NULL,
-    phase TEXT NOT NULL,
-    state TEXT NOT NULL,
-    covered_ranges_json TEXT NOT NULL,
-    indexed_units INTEGER NOT NULL CHECK (indexed_units >= 0),
-    total_units INTEGER,
-    retryable INTEGER NOT NULL CHECK (retryable IN (0,1)),
-    error_json TEXT,
-    cursor TEXT,
-    updated_at INTEGER NOT NULL,
-    PRIMARY KEY(artifact_id, object_hash, manifest_id, generation, phase)
-  );
-  CREATE INDEX IF NOT EXISTS runtime_index_coverage_state
-    ON runtime_index_coverage(generation, state, artifact_id);
-
-  CREATE TABLE IF NOT EXISTS runtime_media_segments (
-    segment_id TEXT PRIMARY KEY,
-    artifact_id TEXT NOT NULL,
-    stream_id TEXT,
-    object_hash TEXT NOT NULL,
-    source_range_json TEXT,
-    source_path TEXT,
-    segment_kind TEXT NOT NULL,
+    location_json TEXT NOT NULL,
     representative_tick INTEGER,
-    segmentation_version TEXT NOT NULL,
-    generation TEXT NOT NULL,
-    manifest_id TEXT NOT NULL
-      REFERENCES runtime_index_manifests(manifest_id) ON DELETE CASCADE,
-    created_at INTEGER NOT NULL
+    entry_count INTEGER NOT NULL CHECK (entry_count >= 0),
+    indexed_at INTEGER NOT NULL
   );
-  CREATE INDEX IF NOT EXISTS runtime_media_segments_source
-    ON runtime_media_segments(
-      generation, artifact_id, stream_id, representative_tick
-    );
 
-  CREATE TABLE IF NOT EXISTS runtime_segment_text (
-    text_id TEXT PRIMARY KEY,
-    segment_id TEXT NOT NULL
-      REFERENCES runtime_media_segments(segment_id) ON DELETE CASCADE,
-    kind TEXT NOT NULL,
-    language TEXT,
+  CREATE TABLE IF NOT EXISTS runtime_search_text (
+    entry_id TEXT PRIMARY KEY,
+    artifact_id TEXT NOT NULL,
+    ordinal INTEGER NOT NULL CHECK (ordinal >= 0),
+    kind TEXT NOT NULL CHECK (
+      kind IN ('transcript','ocr','description','metadata')
+    ),
     text TEXT NOT NULL,
-    start_utf8_byte INTEGER,
-    end_utf8_byte INTEGER,
-    confidence REAL,
-    provenance_json TEXT NOT NULL,
-    generation TEXT NOT NULL
+    folded TEXT NOT NULL,
+    location_json TEXT NOT NULL,
+    representative_tick INTEGER,
+    artifact_created_at INTEGER NOT NULL,
+    UNIQUE(artifact_id, ordinal)
   );
-  CREATE INDEX IF NOT EXISTS runtime_segment_text_lookup
-    ON runtime_segment_text(generation, kind, segment_id);
-
-  CREATE TABLE IF NOT EXISTS runtime_segment_embeddings (
-    embedding_id TEXT PRIMARY KEY,
-    segment_id TEXT NOT NULL
-      REFERENCES runtime_media_segments(segment_id) ON DELETE CASCADE,
-    modality TEXT NOT NULL,
-    embedding_space TEXT NOT NULL,
-    dimensions INTEGER NOT NULL,
-    vector_blob BLOB NOT NULL,
-    source_hash TEXT NOT NULL,
-    generation TEXT NOT NULL,
-    updated_at INTEGER NOT NULL,
-    UNIQUE(segment_id, modality, embedding_space, generation)
-  );
-  CREATE INDEX IF NOT EXISTS runtime_segment_embeddings_space
-    ON runtime_segment_embeddings(
-      generation, embedding_space, modality, segment_id
-    );
-
-  CREATE TABLE IF NOT EXISTS runtime_segment_fingerprints (
-    fingerprint_id TEXT PRIMARY KEY,
-    segment_id TEXT NOT NULL
-      REFERENCES runtime_media_segments(segment_id) ON DELETE CASCADE,
-    kind TEXT NOT NULL,
-    value TEXT NOT NULL,
-    extractor_version TEXT NOT NULL,
-    generation TEXT NOT NULL,
-    UNIQUE(kind, value, extractor_version, segment_id)
-  );
-  CREATE INDEX IF NOT EXISTS runtime_segment_fingerprints_lookup
-    ON runtime_segment_fingerprints(generation, kind, value);
-
-  CREATE TABLE IF NOT EXISTS runtime_index_batches (
-    batch_key TEXT PRIMARY KEY,
-    artifact_id TEXT NOT NULL,
-    object_hash TEXT NOT NULL,
-    manifest_id TEXT NOT NULL,
-    generation TEXT NOT NULL,
-    phase TEXT NOT NULL,
-    cursor TEXT,
-    result_json TEXT NOT NULL,
-    committed_at INTEGER NOT NULL
-  );
-
-  ${RUNTIME_SIMILARITY_SCHEMA_SQL}
-
-  CREATE TABLE IF NOT EXISTS runtime_text_similarity_documents (
-    id INTEGER PRIMARY KEY AUTOINCREMENT,
-    artifact_id TEXT NOT NULL,
-    source_path TEXT NOT NULL,
-    object_hash TEXT NOT NULL,
-    content_hash TEXT NOT NULL,
-    embedding_space TEXT NOT NULL,
-    dimensions INTEGER NOT NULL,
-    chunk_count INTEGER NOT NULL,
-    updated_at INTEGER NOT NULL,
-    UNIQUE(artifact_id, embedding_space)
-  );
-  CREATE INDEX IF NOT EXISTS runtime_text_similarity_lookup
-    ON runtime_text_similarity_documents(embedding_space, updated_at);
-  CREATE INDEX IF NOT EXISTS runtime_text_similarity_object
-    ON runtime_text_similarity_documents(object_hash, embedding_space);
-  CREATE INDEX IF NOT EXISTS runtime_text_similarity_content
-    ON runtime_text_similarity_documents(content_hash, embedding_space);
-
-  CREATE TABLE IF NOT EXISTS runtime_text_similarity_chunks (
-    id INTEGER PRIMARY KEY AUTOINCREMENT,
-    document_id INTEGER NOT NULL
-      REFERENCES runtime_text_similarity_documents(id) ON DELETE CASCADE,
-    artifact_id TEXT NOT NULL,
-    embedding_space TEXT NOT NULL,
-    chunk_index INTEGER NOT NULL,
-    start_offset INTEGER NOT NULL,
-    end_offset INTEGER NOT NULL,
-    chunk_text TEXT NOT NULL,
-    dimensions INTEGER NOT NULL,
-    vector_blob BLOB NOT NULL,
-    updated_at INTEGER NOT NULL,
-    UNIQUE(document_id, chunk_index)
-  );
-  CREATE INDEX IF NOT EXISTS runtime_text_similarity_chunk_lookup
-    ON runtime_text_similarity_chunks(
-      embedding_space, document_id, chunk_index
-    );
-  CREATE INDEX IF NOT EXISTS runtime_text_similarity_chunk_document
-    ON runtime_text_similarity_chunks(document_id, chunk_index);
+  CREATE INDEX IF NOT EXISTS runtime_search_text_date
+    ON runtime_search_text(artifact_created_at, artifact_id, ordinal);
 `;

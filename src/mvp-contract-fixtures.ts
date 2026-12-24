@@ -9,8 +9,6 @@ import {
   type EditIntent,
   type EditOperation,
   type EditPreview,
-  type IndexBatchResult,
-  type IndexManifest,
   type JobProgress,
   type MvpJobFailure,
   type SearchPage,
@@ -434,89 +432,40 @@ const editCommit: EditCommit = {
   previewHash: editPreview.previewHash,
 };
 
-const manifest: IndexManifest = {
-  manifestId: "manifest-visual-v1",
-  provider: "local",
-  modelId: "fixture-multimodal",
-  modelRevision: "sha256:model",
-  license: "fixture-only",
-  embeddingSpace: "fixture-visual-v1",
-  dimensions: 4,
-  modalities: ["visual", "metadata"],
-  supportedLanguages: ["en"],
-  preprocessingVersion: "frames-v1",
-  extractorVersion: "extractor-v1",
-  createdAt: 1_750_000_000_000,
-};
-
 const searchPage: SearchPage = {
   hits: [
     {
       artifactId: videoSource.artifactId,
       artifactLabel: "Red Van",
       artifactKind: "video",
+      artifactCreatedAt: 1_750_000_000_000,
       location: videoSource,
       representativeTick: 120_000,
-      score: 0.91,
+      score: 1,
       signals: [
         {
-          kind: "visual",
+          kind: "speech",
           rank: 1,
-          score: 0.92,
-          explanation: "red van arriving at dusk",
-        },
-        {
-          kind: "metadata",
-          rank: 2,
-          score: 0.7,
-          explanation: "user label: exterior",
+          score: 1,
+          explanation: "Query terms matched indexed text",
         },
       ],
       excerpt: "Red van enters frame from the left.",
-      indexManifestIds: [manifest.manifestId],
     },
   ],
-  nextCursor: "generation-1:page-2",
+  nextCursor: "page-2",
   coverage: {
     state: "partial",
-    generation: "generation-1",
-    modalities: [
-      {
-        modality: "visual",
-        state: "partial",
-        indexedUnits: 12,
-        totalUnits: 20,
-        languageCoverage: "measured",
-        manifestId: manifest.manifestId,
-      },
-      {
-        modality: "speech",
-        state: "ready",
-        indexedUnits: 1,
-        totalUnits: 1,
-        languageCoverage: "measured",
-        manifestId: "manifest-text-v1",
-      },
-    ],
     indexedArtifactCount: 1,
+    staleArtifactCount: 1,
     totalArtifactCount: 2,
+    entryCount: 12,
     partialResults: true,
   },
 };
 
-const indexBatch: IndexBatchResult = {
-  artifactId: videoSource.artifactId,
-  manifestId: manifest.manifestId,
-  phase: "visual",
-  committedUnits: 12,
-  coveredRanges: [videoRange],
-  nextCursor: "segment-12",
-  complete: false,
-  generation: "generation-1",
-};
-
 const jobProgress: JobProgress = {
-  phase: "embed-visual",
+  phase: "proxy-transcode",
   completedUnits: 12,
   totalUnits: 20,
   percent: 60,
@@ -525,10 +474,10 @@ const jobProgress: JobProgress = {
 };
 
 const jobFailure: MvpJobFailure = {
-  code: "MODEL_UNAVAILABLE",
-  message: "The pinned visual model is not installed.",
-  retryable: true,
-  engineCode: "MODEL_UNAVAILABLE",
+  code: "UNSUPPORTED_MEDIA",
+  message: "The source codec cannot be decoded.",
+  retryable: false,
+  engineCode: "UNSUPPORTED_MEDIA",
 };
 
 const migrationDryRun: V4MigrationDryRun = {
@@ -548,7 +497,7 @@ const migrationDryRun: V4MigrationDryRun = {
       code: "REINDEX_REQUIRED",
       severity: "warning",
       resource: "book:0197-book-v4",
-      message: "Schema-v4 similarity rows are rebuilt under v5 manifests.",
+      message: "Schema-v4 similarity rows are discarded; text search is rebuilt.",
     },
   ],
   migrationKey: "sha256:migration-key",
@@ -575,9 +524,7 @@ export interface MvpContractFixtures {
   editIntent: EditIntent;
   editPreview: EditPreview;
   editCommit: EditCommit;
-  indexManifest: IndexManifest;
   searchPage: SearchPage;
-  indexBatch: IndexBatchResult;
   jobProgress: JobProgress;
   jobFailure: MvpJobFailure;
   migrationDryRun: V4MigrationDryRun;
@@ -590,11 +537,9 @@ const fixtureErrorCodes: EngineErrorCode[] = [
   "MEDIA_MISSING",
   "UNSUPPORTED_MEDIA",
   "MANIFEST_INCOMPATIBLE",
-  "INDEX_INCOMPLETE",
   "STALE_REVISION",
   "ACTION_CONFLICT",
   "TRACK_LOCKED",
-  "MODEL_UNAVAILABLE",
   "CANCELLED",
   "RESOURCE_EXHAUSTED",
   "TIMEOUT",
@@ -613,9 +558,7 @@ export const MVP_CONTRACT_FIXTURES: MvpContractFixtures = {
   editIntent,
   editPreview,
   editCommit,
-  indexManifest: manifest,
   searchPage,
-  indexBatch,
   jobProgress,
   jobFailure,
   migrationDryRun,

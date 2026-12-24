@@ -56,17 +56,15 @@
     "benchmark:api": "tsx benchmarks/run-api-benchmark.ts",
     "benchmark:api:smoke": "tsx benchmarks/run-api-benchmark.ts --quick",
     "clean": "node -e \"require('node:fs').rmSync('dist', { recursive: true, force: true })\"",
-    "build": "npm run clean && tsc && node scripts/build-transformers.mjs",
+    "build": "npm run clean && tsc",
     "prepare": "npm run build",
     "prepack": "npm run build",
     "typecheck": "tsc --noEmit && tsc -p tsconfig.benchmarks.json",
     "lint": "knip",
-    "pretest": "node scripts/patch-transformers.mjs",
     "test": "vitest run",
     "test:watch": "vitest",
     "example:basic": "npm run build && tsx examples/basic-usage.ts",
     "examples": "npm run example:basic",
-    "benchmark:temporal": "tsx benchmarks/run-temporal-benchmark.ts",
     "benchmark:edits": "tsx benchmarks/run-edit-benchmark.ts"
   },
   "engines": {
@@ -75,9 +73,7 @@
   "dependencies": {
     "@dolthub/doltlite": "0.51.1",
     "sharp": "0.35.5",
-    "usearch": "2.26.0",
     "uuid": "^14.0.0",
-    "onnxruntime-node": "1.29.0",
     "tar": "8.0.5"
   },
   "devDependencies": {
@@ -87,22 +83,17 @@
     "tsx": "^4.19.0",
     "typescript": "^5.5.0",
     "vitest": "^4.1.11",
-    "@huggingface/transformers": "4.2.0",
     "esbuild": "0.28.1"
   },
   "overrides": {
     "esbuild": "0.28.1",
     "postcss": "^8.5.23",
     "sharp": "$sharp",
-    "onnxruntime-node": "$onnxruntime-node",
     "smol-toml": "^1.8.0"
   },
   "allowScripts": {
     "@dolthub/doltlite@0.51.1": true,
     "esbuild@0.28.1": true,
-    "fsevents@2.3.3": true,
-    "protobufjs@7.6.5": true,
-    "usearch@2.26.0": true,
-    "onnxruntime-node@1.29.0": true
+    "fsevents@2.3.3": true
   }
 }

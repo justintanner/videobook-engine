@@ -36,10 +36,7 @@ try {
     name: "videobook-package-smoke", private: true, type: "module",
     allowScripts: {
       "@dolthub/doltlite": true,
-      "onnxruntime-node": true,
-      "protobufjs": true,
       "sharp": true,
-      "usearch": true,
       "videobook-engine": false,
     },
   }));
@@ -48,11 +45,6 @@ try {
   await run(npm, ["install", "--no-audit", "--no-fund", target], {
     cwd: root, env: installEnv, maxBuffer: 16 * 1024 * 1024,
   });
-  const zipProbe = await run(process.execPath, [
-    join(repository, "scripts/adm-zip-package-probe.mjs"),
-    join(root, "node_modules/videobook-engine"),
-  ], { cwd: root, maxBuffer: 16 * 1024 * 1024 });
-  process.stdout.write(zipProbe.stdout);
   // Resolve the public subpath from the clean installation with browser
   // rules. This fails if the export is absent or pulls in native/Node APIs.
   const browser = await build({
@@ -72,9 +64,7 @@ try {
   assert.ok(example, "Installed README must contain an executable quick start");
   await writeFile(join(root, "smoke.mjs"), `
 import assert from "node:assert/strict";
-import { existsSync, realpathSync } from "node:fs";
-import { createRequire } from "node:module";
-import { pathToFileURL } from "node:url";
+import { existsSync } from "node:fs";
 ${example}
 assert.equal(book.name, "my-story");
 assert.equal(script.value.label, "opening draft");
@@ -99,12 +89,6 @@ try {
   } finally { await releaseBookSnapshot(snapshot.rootDir); }
   assert.equal(reopened.book.get().bookId, book.bookId);
   assert.equal(reopened.artifacts.get(script.value.artifactId).value.label, "opening draft");
-  const provider = { manifestId: "package-consent", async prepare() {}, async embedText() { return new Float32Array([1]); } };
-  assert.throws(() => reopened.temporalSearch.providers.register(provider), /must declare/);
-  provider.networkAccess = { modelDownloads: false, inference: true };
-  assert.throws(() => reopened.temporalSearch.providers.register(provider), /application consent/);
-  reopened.temporalSearch.providers.register(provider, { inference: true });
-  assert.equal(reopened.temporalSearch.providers.unregister(provider.manifestId), true);
 } finally { reopened.close(); }
 const tagged = createEngine({ rootDir: ".asset-tags", initialBookName: "tags" });
 try {
@@ -127,6 +111,14 @@ try {
     .map((entry) => entry.artifact.label), ["clip"]);
   assert.equal(tagged.tags.query({ all: [{ facet: "people", label: "ada" }] }).value.total, 0);
   assert.equal(tagged.tags.suggest({ prefix: "be" }).value[0].key, "beach");
+  assert.equal(tagged.search.index({
+    artifactId: clip.value.artifactId, objectHash: sourceHash,
+    location: { kind: "still", artifactId: clip.value.artifactId, sourcePath: "original.mp4", objectHash: sourceHash },
+    entries: [{ kind: "description", text: "A red kite over the beach" }],
+  }).ok, true);
+  assert.deepEqual(tagged.search.query({ text: "KITE beach" }).value.hits.map((hit) => hit.artifactId),
+    [clip.value.artifactId]);
+  assert.equal(tagged.search.query({ text: "kite mountain" }).value.hits.length, 0);
 } finally { tagged.close(); }
 const reopenedTags = createEngine({ rootDir: ".asset-tags" });
 try {
@@ -137,38 +129,9 @@ try {
   assert.equal(state.snapshot.generation, 1);
   assert.equal(state.snapshot.stale, false);
   assert.deepEqual(state.dismissed.map((tag) => tag.key), ["ada"]);
+  assert.equal(reopenedTags.search.query({ text: "clip" }).value.hits[0].artifactId, clip.artifactId);
 } finally { reopenedTags.close(); }
-console.log("Packaged asset tag add, read, filter, suggest, and reopen passed");
-const dispatchedOptions = [];
-const scopedProvider = {
-  networkAccess: { modelDownloads: false, inference: false }, embeddingSpace: "package-scoped-inputs", dimensions: 3,
-  async prepare(options) { dispatchedOptions.push({ ...options }); Object.assign(options, { limit: 0, privateContext: "provider mutation" }); },
-  async embedText(text, options) { dispatchedOptions.push({ ...options }); return [{ startOffset: 0, endOffset: text.length, vector: new Float32Array([1, 0, 0]) }]; },
-};
-const scopedInputs = createEngine({ rootDir: ".scoped-provider-inputs", initialBookName: "scoped", similarity: { text: { provider: scopedProvider } } });
-try {
-  await scopedInputs.ready;
-  const controls = { limit: 1, timeoutMs: 3210, privateContext: "must not reach provider" };
-  const result = await scopedInputs.similarity.findSimilarText("Selected query", controls);
-  assert.equal(result.ok, true);
-  assert.deepEqual(dispatchedOptions, [{ timeoutMs: 3210 }, { timeoutMs: 3210 }]);
-  assert.deepEqual(controls, { limit: 1, timeoutMs: 3210, privateContext: "must not reach provider" });
-} finally { scopedInputs.close(); }
-const missingRevision = createEngine({ rootDir: ".custom-model-missing-revision", initialBookName: "custom", similarity: { modelId: "fixture/custom" } });
-try {
-  await missingRevision.ready;
-  const result = await missingRevision.similarity.prepare({ kind: "image" });
-  assert.equal(result.ok, false);
-  assert.equal(result.error.code, "INVALID_INPUT");
-} finally { missingRevision.close(); }
-const pinnedCustom = createEngine({ rootDir: ".custom-model-pinned", initialBookName: "pinned", similarity: { modelId: "fixture/custom", modelRevision: "a".repeat(40) } });
-try {
-  await pinnedCustom.ready;
-  assert.match(pinnedCustom.similarity.stats().value.embeddingSpace, /^custom-/);
-  const result = await pinnedCustom.similarity.prepare({ kind: "image" });
-  assert.equal(result.ok, false);
-  assert.equal(result.error.code, "OFFLINE");
-} finally { pinnedCustom.close(); }
+console.log("Packaged asset tag add, read, filter, suggest, text search, and reopen passed");
 const { writeFile: writeRemoteFixture, unlink: unlinkRemoteFixture } = await import("node:fs/promises");
 let remoteBytes = Buffer.from("corrupt");
 let remoteDownloads = 0;
@@ -203,55 +166,6 @@ try {
   assert.equal(retried.value.toString(), "correct");
 } finally { remoteBook.close(); }
 console.log("Packaged remote object checksum rejection and retry passed");
-const engineRequire = createRequire(import.meta.resolve("videobook-engine"));
-const transformersUrl = new URL("./transformers-runtime.js", import.meta.resolve("videobook-engine"));
-const transformersRequire = createRequire(transformersUrl);
-const sharpPath = engineRequire.resolve("sharp");
-assert.equal(realpathSync(sharpPath), realpathSync(transformersRequire.resolve("sharp")),
-  "Engine and Transformers must resolve one Sharp binary");
-const { default: sharp } = await import(pathToFileURL(sharpPath));
-const { RawImage } = await import(transformersUrl);
-const pixels = await sharp({ create: {
-  width: 16, height: 12, channels: 3, background: { r: 220, g: 20, b: 20 },
-} }).png().toBuffer();
-const decoded = await RawImage.fromBlob(new Blob([pixels]));
-assert.equal(decoded.width, 16);
-assert.equal(decoded.height, 12);
-const { LocalClipTemporalProvider: OfflineClipProvider } = await import("videobook-engine");
-await assert.rejects(new OfflineClipProvider({ modelCacheDir: ".missing-model-cache" }).prepare(),
-  (error) => error.error?.code === "OFFLINE", "Packaged worker must start and preserve offline model policy");
-const { mkdir: createModelDirectory, writeFile: writeModelFile } = await import("node:fs/promises");
-const corruptModelRoot = ".corrupted-model-cache/Xenova/clip-vit-base-patch32/d15189d7028b43f1d3e65039190477f6af591c2a";
-await createModelDirectory(corruptModelRoot, { recursive: true });
-await writeModelFile(corruptModelRoot + "/config.json", '{"model_type":"clip"}');
-await assert.rejects(new OfflineClipProvider({ modelCacheDir: ".corrupted-model-cache" }).prepare(),
-  (error) => error.error?.code === "MODEL_UNAVAILABLE", "Packaged worker must reject corrupted pinned model files");
-if (process.env.VIDEOBOOK_RUN_MODEL_E2E === "1") {
-  const { writeFile } = await import("node:fs/promises");
-  const { homedir } = await import("node:os");
-  const { join } = await import("node:path");
-  const { execFileSync } = await import("node:child_process");
-  const { LocalClipTemporalProvider, LocalClapTemporalProvider } = await import("videobook-engine");
-  const options = {
-    modelCacheDir: process.env.VIDEOBOOK_E2E_MODEL_CACHE ?? join(homedir(), ".cache", "videobook", "models"),
-    allowModelDownload: false,
-  };
-  await writeFile("reference.png", pixels);
-  const clip = new LocalClipTemporalProvider(options);
-  const imageVector = await clip.embedImage("reference.png");
-  const textVector = await clip.embedText("a solid red image");
-  execFileSync("ffmpeg", ["-hide_banner", "-loglevel", "error", "-f", "lavfi", "-i",
-    "sine=frequency=440:duration=1:sample_rate=48000", "-y", "tone.wav"]);
-  const clap = new LocalClapTemporalProvider({ ...options, ffmpegPath: "ffmpeg" });
-  const audioVector = await clap.embedAudio("tone.wav", 0, 1);
-  const audioText = await clap.embedText("a steady electronic tone");
-  for (const vector of [imageVector, textVector, audioVector, audioText]) {
-    assert.equal(vector.length, 512);
-    assert.ok([...vector].every(Number.isFinite));
-    assert.ok(Math.abs(Math.hypot(...vector) - 1) < 0.0001);
-  }
-  console.log("Packaged CLIP and CLAP image/audio/text inference passed with downloads disabled");
-}
 console.log("Packaged README quick start and catalog reopen passed");
 `);
   const result = await run(process.execPath, [join(root, "smoke.mjs")], {
@@ -286,7 +200,7 @@ console.log("Packaged README quick start and catalog reopen passed");
   });
   assert.equal(resolutions.stdout.trim().split(/\r?\n/).filter(Boolean).length, 1,
     "Clean installation must contain one Sharp resolution");
-  process.stdout.write("Single Sharp resolution and media decode passed\n");
+  process.stdout.write("Single Sharp resolution passed\n");
   const audit = await run(npm, ["audit", "--omit=dev", "--json"], {
     cwd: root, env: installEnv, maxBuffer: 16 * 1024 * 1024,
   });

@@ -1,11 +1,9 @@
 {
   "$schema": "https://unpkg.com/knip@5/schema.json",
   "entry": [
-    "src/model-worker.ts",
     "tests/**/*.test.ts",
     "examples/**/*.ts"
   ],
   "project": ["src/**/*.ts"],
-  "ignore": [],
-  "ignoreDependencies": ["onnxruntime-node"]
+  "ignore": []
 }

@@ -321,7 +321,10 @@ describe("v5 semantic media model", () => {
           },
           representativeTick: 24_000,
           query: { text: "opening voice", modalities: ["speech"] },
-          signals: [{ kind: "speech", rank: 1, score: 0.94 }],
+          signals: [
+            { kind: "speech", rank: 1, score: 0.94 },
+            { kind: "visual", rank: 2, score: 0.81 },
+          ],
           selectedRevision: engine.head,
           ordinal: 0,
           createdAt: Date.now(),

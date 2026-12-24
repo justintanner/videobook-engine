@@ -1,6 +1,6 @@
 import type {
   SearchQuery,
-  SearchSignal,
+  PinnedSearchSignal,
 } from "../mvp-contracts.js";
 import type { SearchLocation } from "../mvp-time.js";
 import type { NotebookCellType } from "../schema.js";
@@ -30,7 +30,7 @@ export interface PinnedSearchResult {
   location: SearchLocation;
   representativeTick?: number;
   query: SearchQuery;
-  signals: SearchSignal[];
+  signals: PinnedSearchSignal[];
   selectedRevision: string;
   ordinal: number;
   createdAt: number;

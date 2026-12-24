@@ -1,4 +1,4 @@
-import { mkdirSync, existsSync, statSync } from "node:fs";
+import { mkdirSync, existsSync, rmSync, statSync } from "node:fs";
 import * as path from "node:path";
 
 import { applyTimelineMigration } from "./migrate-timeline-v25.js";
@@ -32,6 +32,7 @@ import {
 } from "./migrate-tags-v24.js";
 import { applyV23NotebookGridMigration } from "./migrate-grid-v23.js";
 import {
+  OBSOLETE_RUNTIME_TABLES,
   RUNTIME_SCHEMA_SQL,
   RUNTIME_TABLES,
   RUNTIME_USAGE_ROLLUP_COLUMNS,
@@ -66,6 +67,8 @@ interface RemoteRow {
 const DEFAULT_COMMIT_AUTHOR = "Videobook <videobook@localhost>";
 
 const IGNORE_PATTERNS = ["runtime_%", "sqlite_sequence", "job_runs"] as const;
+/** Directory under the data dir that held saved vector graphs. */
+const OBSOLETE_VECTOR_INDEX_DIR = "runtime-search";
 
 export class EngineFault extends Error {
   readonly error: EngineError;
@@ -570,6 +573,7 @@ export class DoltStore {
   }
 
   private applyRuntimeSchema(): void {
+    this.dropObsoleteRuntimeTables();
     this.db.exec(RUNTIME_SCHEMA_SQL);
     const missing = () => {
       const present = new Set(
@@ -590,6 +594,36 @@ export class DoltStore {
       });
     }
     this.db.exec(RUNTIME_USAGE_ROLLUP_INDEX_SQL);
+  }
+
+  /**
+   * Removes the vector and temporal search indexes an earlier engine kept.
+   * They were runtime data, so nothing versioned changes. Reads first: a
+   * catalog without them must open without a write.
+   */
+  private dropObsoleteRuntimeTables(): void {
+    const present = new Set(
+      (
+        this.db
+          .prepare(
+            `SELECT name FROM sqlite_master
+             WHERE type = 'table'
+               AND name IN (${OBSOLETE_RUNTIME_TABLES.map(() => "?").join(",")})`,
+          )
+          .all(...OBSOLETE_RUNTIME_TABLES) as unknown as Array<{ name: string }>
+      ).map((row) => row.name),
+    );
+    if (present.size > 0) {
+      this.runtime(() => {
+        for (const table of OBSOLETE_RUNTIME_TABLES) {
+          if (present.has(table)) this.db.exec(`DROP TABLE IF EXISTS ${table}`);
+        }
+      });
+    }
+    rmSync(path.join(this.dataDir, OBSOLETE_VECTOR_INDEX_DIR), {
+      recursive: true,
+      force: true,
+    });
   }
 
   private schemaRow(): SchemaRow {

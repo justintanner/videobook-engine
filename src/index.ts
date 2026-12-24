@@ -49,24 +49,6 @@ export {
 } from "./mvp-contracts.js";
 
 export {
-  compareSearchBenchmarks,
-  evaluateSearchBenchmark,
-} from "./search-benchmark.js";
-
-export {
-  LOCAL_CLAP_MANIFEST,
-  LOCAL_CLAP_MODEL_ID,
-  LOCAL_CLAP_MODEL_REVISION,
-  LOCAL_CLIP_MANIFEST,
-  LOCAL_CLIP_MODEL_ID,
-  LOCAL_CLIP_MODEL_REVISION,
-  LocalClapTemporalProvider,
-  LocalClipTemporalProvider,
-  type LocalClapTemporalProviderOptions,
-  type LocalClipTemporalProviderOptions,
-} from "./temporal-models.js";
-
-export {
   dryRunV4Migration,
   migrateV4,
   readV4BookIdentity,

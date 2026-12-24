@@ -2,15 +2,12 @@ import type {
   ArtifactKind,
   EngineError,
   EngineErrorCode,
-  MediaOperationOptions,
-  SearchProviderNetworkAccess,
 } from "./engine-types.js";
 import type {
   MediaSourceSnapshot,
   Rational,
   SearchLocation,
   SequenceRange,
-  SourcePoint,
   SourceRange,
 } from "./mvp-time.js";
 
@@ -28,7 +25,6 @@ export const MVP_CONTRACT_COMPATIBILITY = {
     MVP_PREVIOUS_SCHEMA_VERSION,
   ],
   legacyTimelineApi: "compile-to-sequence",
-  legacySimilarityApi: "read-only-adapter",
 } as const;
 
 export type MvpContractCompatibility = typeof MVP_CONTRACT_COMPATIBILITY;
@@ -582,67 +578,43 @@ export interface EditRestoreCommit {
   sequence: Sequence;
 }
 
-export type SearchModality =
-  "auto" | "visual" | "speech" | "ocr" | "audio" | "metadata";
+export type SearchModality = "auto" | "speech" | "ocr" | "metadata";
 
-export type SearchReference =
-  | { kind: "image"; artifact: string }
-  | { kind: "frame"; source: SourcePoint }
-  | { kind: "video"; range: SourceRange }
-  | { kind: "audio"; range: SourceRange };
+export type SearchTextKind = "transcript" | "ocr" | "description" | "metadata";
 
-export interface PreparedSearchFingerprint {
-  kind: string;
-  value: string;
-}
-
-export interface PreparedSearchVideoSample {
-  offsetMs: number;
-  vector: number[];
-}
-
-export type PreparedSearchReference =
-  | {
-      kind: "image";
-      embeddingSpace: string;
-      vector: number[];
-      fingerprints?: PreparedSearchFingerprint[];
-    }
-  | {
-      kind: "video";
-      embeddingSpace: string;
-      durationMs?: number;
-      samples: PreparedSearchVideoSample[];
-    };
-
-export interface PreparedSearchRange {
-  startMs: number;
-  durationMs?: number;
-}
-
-export interface PreparedSearchOptions {
-  range?: PreparedSearchRange;
-}
+export type SearchOrder = "newest" | "oldest";
 
 export interface SearchQuery {
+  /** Every term and every "quoted phrase" must appear in the artifact's label or indexed text. */
   text?: string;
-  reference?: SearchReference;
   modalities?: SearchModality[];
   artifactKinds?: ArtifactKind[];
   durationMs?: { min?: number; max?: number };
   orientations?: Array<"landscape" | "portrait" | "square">;
   labels?: string[];
   sourceArtifactIds?: string[];
-  indexingStates?: SearchCoverageState[];
   createdAfter?: number;
   createdBefore?: number;
-  minScore?: number;
+  /** Artifact creation date order; newest first when omitted. */
+  order?: SearchOrder;
+  /** Return only the best moment of each artifact. */
+  distinctArtifacts?: boolean;
   limit?: number;
   cursor?: string;
 }
 
-export type SearchSignalKind =
-  "visual" | "speech" | "ocr" | "audio" | "metadata" | "exact" | "near";
+export type SearchSignalKind = "speech" | "ocr" | "metadata";
+
+/** Kinds only a pin saved before plain text search can still carry. */
+export type RetiredSearchSignalKind = "visual" | "audio" | "exact" | "near";
+
+/** A signal as a pinned result stores it. */
+export interface PinnedSearchSignal {
+  kind: SearchSignalKind | RetiredSearchSignalKind;
+  rank: number;
+  score?: number;
+  explanation?: string;
+}
 
 export interface SearchSignal {
   kind: SearchSignalKind;
@@ -655,35 +627,22 @@ export interface SearchHit {
   artifactId: string;
   artifactLabel?: string;
   artifactKind: ArtifactKind;
+  artifactCreatedAt: number;
   location: SearchLocation;
   representativeTick?: number;
   score: number;
   signals: SearchSignal[];
   excerpt?: string;
-  indexManifestIds: string[];
 }
 
-export type SearchCoverageState =
-  "not-indexed" | "partial" | "ready" | "stale" | "failed" | "unsupported";
-
-export type LanguageCoverage = "measured" | "best-effort" | "unsupported";
-
-export interface SearchModalityCoverage {
-  modality: Exclude<SearchModality, "auto">;
-  state: SearchCoverageState;
-  indexedUnits: number;
-  totalUnits?: number;
-  languageCoverage?: LanguageCoverage;
-  manifestId?: string;
-  error?: EngineError;
-}
+export type SearchCoverageState = "not-indexed" | "partial" | "ready" | "stale";
 
 export interface SearchCoverage {
   state: SearchCoverageState;
-  generation: string;
-  modalities: SearchModalityCoverage[];
   indexedArtifactCount: number;
+  staleArtifactCount: number;
   totalArtifactCount: number;
+  entryCount: number;
   partialResults: boolean;
 }
 
@@ -693,213 +652,34 @@ export interface SearchPage {
   coverage: SearchCoverage;
 }
 
-export interface IndexManifest {
-  manifestId: string;
-  provider: string;
-  modelId: string;
-  modelRevision: string;
-  license?: string;
-  embeddingSpace: string;
-  dimensions: number;
-  modalities: Array<Exclude<SearchModality, "auto">>;
-  supportedLanguages: string[];
-  preprocessingVersion: string;
-  extractorVersion: string;
-  createdAt: number;
-}
-
-export type IndexPhase =
-  | "probe"
-  | "segment"
-  | "transcript"
-  | "ocr"
-  | "visual"
-  | "audio"
-  | "lexical"
-  | "activate";
-
-export interface IndexCoverage {
-  artifactId: string;
-  objectHash: string;
-  manifestId: string;
-  phase: IndexPhase;
-  state: SearchCoverageState;
-  coveredRanges: SourceRange[];
-  indexedUnits: number;
-  totalUnits?: number;
-  nextCursor?: string;
-  retryable: boolean;
-  error?: EngineError;
-  updatedAt: number;
-}
-
-export interface IndexBatchRequest {
-  artifactId: string;
-  objectHash: string;
-  manifestId: string;
-  phase: IndexPhase;
-  cursor?: string;
-  maxUnits: number;
-}
-
-export interface IndexBatchResult {
-  artifactId: string;
-  manifestId: string;
-  phase: IndexPhase;
-  committedUnits: number;
-  coveredRanges: SourceRange[];
-  nextCursor?: string;
-  complete: boolean;
-  generation: string;
-}
-
-export type MediaSegmentKind =
-  | "shot"
-  | "window"
-  | "frame"
-  | "speech"
-  | "ocr"
-  | "audio-event"
-  | "document"
-  | "metadata";
-
-export interface SegmentTextObservation {
-  textId?: string;
-  kind: "transcript" | "ocr" | "description" | "metadata" | "label";
-  language?: string;
+export interface SearchTextEntry {
+  kind: SearchTextKind;
   text: string;
-  startUtf8Byte?: number;
-  endUtf8Byte?: number;
-  confidence?: number;
-  provenance?: Record<string, unknown>;
-}
-
-export interface SegmentEmbeddingObservation {
-  embeddingId?: string;
-  modality: Exclude<SearchModality, "auto" | "metadata">;
-  embeddingSpace: string;
-  vector: number[];
-  sourceHash: string;
-}
-
-export interface SegmentFingerprintObservation {
-  fingerprintId?: string;
-  kind: "sha256" | "perceptual" | "frame";
-  value: string;
-  extractorVersion: string;
-}
-
-export interface TemporalIndexObservation {
-  segmentId?: string;
-  artifactId: string;
-  objectHash: string;
-  streamId?: string;
-  range?: SourceRange;
-  sourcePath?: string;
-  kind: MediaSegmentKind;
+  /** The moment this text belongs to; the whole artifact when omitted. */
+  location?: SearchLocation;
   representativeTick?: number;
-  segmentationVersion: string;
-  texts: SegmentTextObservation[];
-  embeddings: SegmentEmbeddingObservation[];
-  fingerprints: SegmentFingerprintObservation[];
 }
 
-export interface CommitTemporalIndexBatchInput extends IndexBatchRequest {
-  generation: string;
-  observations: TemporalIndexObservation[];
-  coveredRanges: SourceRange[];
-  totalUnits?: number;
-  complete: boolean;
-  nextCursor?: string;
+export interface IndexSearchTextInput {
+  artifactId: string;
+  /** The source object the locations refer to; the index is stale once the artifact drops it. */
+  objectHash: string;
+  /** The whole artifact, used for label matches and date listings. */
+  location: SearchLocation;
+  representativeTick?: number;
+  entries: SearchTextEntry[];
 }
 
-export interface TemporalIndexPlan {
+export interface SearchIndexResult {
   artifactId: string;
   objectHash: string;
-  manifestId: string;
-  generation: string;
-  phases: IndexPhase[];
-  pendingPhases: IndexPhase[];
-  coverage: IndexCoverage[];
+  entryCount: number;
+  indexedAt: number;
 }
 
-export interface TemporalSearchProvider {
-  /** Required at registration; optional in the type for source compatibility with legacy integrations. */
-  readonly networkAccess?: SearchProviderNetworkAccess;
-  readonly manifestId: string;
-  prepare(options?: MediaOperationOptions): Promise<void>;
-  embedText(text: string, options?: MediaOperationOptions): Promise<Float32Array>;
-}
-
-export interface TemporalSearchStats {
-  activeGenerations: number;
-  segments: number;
-  textObservations: number;
-  embeddings: number;
-  fingerprints: number;
-}
-
-export interface PrepareTemporalIndexOptions {
-  manifestId?: string;
-  generation?: string;
-  signal?: AbortSignal;
-  checkpoint?: "always" | "periodic";
-}
-
-export interface TemporalIndexPreparation {
-  indexes: number;
-  vectors: number;
-  updatedVectors: number;
-  loadedIndexes: number;
-  persistedIndexes: number;
-}
-
-export type SearchBenchmarkClass =
-  | "natural-language-visual"
-  | "quoted-speech-ocr"
-  | "reverse-image-exact"
-  | "reverse-image-semantic"
-  | "reverse-video"
-  | "audio";
-
-export interface SearchBenchmarkJudgment {
-  artifactId: string;
-  range?: SourceRange;
-}
-
-export interface SearchBenchmarkCase {
-  caseId: string;
-  class: SearchBenchmarkClass;
-  query: SearchQuery;
-  judgments: SearchBenchmarkJudgment[];
-}
-
-export interface SearchBenchmarkCaseResult {
-  caseId: string;
-  class: SearchBenchmarkClass;
-  latencyMs: number;
-  recallAt5: number;
-  top1Correct: boolean;
-  boundaryErrorMs?: number;
-}
-
-export interface SearchBenchmarkClassMetrics {
-  class: SearchBenchmarkClass;
-  caseCount: number;
-  recallAt5: number;
-  top1Accuracy: number;
-}
-
-export interface SearchBenchmarkReport {
-  corpusVersion: string;
-  manifestIds: string[];
-  caseResults: SearchBenchmarkCaseResult[];
-  classes: SearchBenchmarkClassMetrics[];
-  latencyP50Ms: number;
-  latencyP95Ms: number;
-  medianBoundaryErrorMs?: number;
-  passed: boolean;
-  failures: string[];
+export interface SearchStats {
+  artifacts: number;
+  entries: number;
 }
 
 export const MVP_JOB_TYPES = [
@@ -912,10 +692,6 @@ export const MVP_JOB_TYPES = [
   "transcript-normalize",
   "media-segment",
   "ocr",
-  "embed-visual",
-  "embed-text",
-  "embed-audio",
-  "index-activate",
   "caption-derive",
   "preview-render",
   "final-render",
@@ -926,7 +702,6 @@ export type MvpJobType = (typeof MVP_JOB_TYPES)[number];
 export const MVP_JOB_FAILURE_CODES = [
   "UNSUPPORTED_MEDIA",
   "MISSING_OBJECT",
-  "MODEL_UNAVAILABLE",
   "OFFLINE",
   "INVALID_OUTPUT",
   "RESOURCE_EXHAUSTED",

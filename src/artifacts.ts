@@ -280,21 +280,10 @@ async function deleteArtifact(
           .prepare("DELETE FROM runtime_generation_errors WHERE artifact_id=?")
           .run(artifact.artifact_id);
         context.store.db
-          .prepare("DELETE FROM runtime_similarity_embeddings WHERE artifact_id=?")
+          .prepare("DELETE FROM runtime_search_text WHERE artifact_id=?")
           .run(artifact.artifact_id);
         context.store.db
-          .prepare(
-            "DELETE FROM runtime_text_similarity_documents WHERE artifact_id=?",
-          )
-          .run(artifact.artifact_id);
-        context.store.db
-          .prepare("DELETE FROM runtime_media_segments WHERE artifact_id=?")
-          .run(artifact.artifact_id);
-        context.store.db
-          .prepare("DELETE FROM runtime_index_coverage WHERE artifact_id=?")
-          .run(artifact.artifact_id);
-        context.store.db
-          .prepare("DELETE FROM runtime_index_batches WHERE artifact_id=?")
+          .prepare("DELETE FROM runtime_search_artifacts WHERE artifact_id=?")
           .run(artifact.artifact_id);
       },
     );

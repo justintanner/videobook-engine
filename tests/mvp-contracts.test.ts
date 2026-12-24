@@ -40,7 +40,6 @@ describe("v19 MVP public contracts", () => {
       minimumReaderContractVersion: 1,
       legacySchemaVersions: [4, 5],
       legacyTimelineApi: "compile-to-sequence",
-      legacySimilarityApi: "read-only-adapter",
     });
   });
 
@@ -83,12 +82,11 @@ describe("v19 MVP public contracts", () => {
 
   it("fixes job, failure, and engine error vocabularies", () => {
     expect(MVP_JOB_TYPES).toContain("final-render");
-    expect(MVP_JOB_TYPES).toContain("embed-visual");
+    expect(MVP_JOB_TYPES).toContain("proxy-transcode");
     expect(MVP_JOB_FAILURE_CODES).toEqual(
       expect.arrayContaining([
         "UNSUPPORTED_MEDIA",
         "MISSING_OBJECT",
-        "MODEL_UNAVAILABLE",
         "OFFLINE",
         "RESOURCE_EXHAUSTED",
         "TIMEOUT",

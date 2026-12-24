@@ -395,10 +395,16 @@ async function restoreBook(
         context.store.db.prepare("DELETE FROM runtime_pending_tasks").run();
         context.store.db.prepare("DELETE FROM runtime_generation_errors").run();
         context.store.db
-          .prepare("DELETE FROM runtime_similarity_embeddings")
+          .prepare(
+            `DELETE FROM runtime_search_text
+             WHERE artifact_id NOT IN (SELECT artifact_id FROM artifacts)`,
+          )
           .run();
         context.store.db
-          .prepare("DELETE FROM runtime_text_similarity_documents")
+          .prepare(
+            `DELETE FROM runtime_search_artifacts
+             WHERE artifact_id NOT IN (SELECT artifact_id FROM artifacts)`,
+          )
           .run();
         for (const row of targetArtifacts) {
           resetArtifactRuntime(context, row.artifact_id, now);

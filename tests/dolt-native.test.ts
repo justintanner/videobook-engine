@@ -262,7 +262,7 @@ describe("single-book Dolt engine", () => {
     expect(tables).toEqual(
       [...SEMANTIC_TABLES, ...RUNTIME_TABLES].sort(),
     );
-    expect(tables).toHaveLength(60);
+    expect(tables).toHaveLength(51);
 
     const columns = (table: string) =>
       (
@@ -321,9 +321,8 @@ describe("single-book Dolt engine", () => {
     expect(columns("sequences")).toContain("frame_rate_numerator");
     expect(columns("sequence_clips")).toContain("source_duration_ticks");
     expect(columns("caption_cues")).toContain("transcript_revision");
-    expect(columns("runtime_media_segments")).toContain("source_range_json");
-    expect(columns("runtime_segment_embeddings")).toContain("embedding_space");
-    expect(columns("runtime_index_coverage")).toContain("covered_ranges_json");
+    expect(columns("runtime_search_artifacts")).toContain("object_hash");
+    expect(columns("runtime_search_text")).toContain("artifact_created_at");
     expect(columns("prompt_entries")[0]).toBe("prompt_id");
     expect(columns("generations")).toEqual([
       "generation_id",

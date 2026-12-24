@@ -37,7 +37,6 @@ export const ENGINE_ERROR_CODES = [
   "UNSUPPORTED_MEDIA",
   "SCHEMA_INCOMPATIBLE",
   "MANIFEST_INCOMPATIBLE",
-  "INDEX_INCOMPLETE",
   "STALE_REVISION",
   "ACTION_CONFLICT",
   "MERGE_CONFLICT",
@@ -48,7 +47,6 @@ export const ENGINE_ERROR_CODES = [
   "DIVERGED",
   "OFFLINE",
   "NOT_READY",
-  "MODEL_UNAVAILABLE",
   "FEATURE_UNAVAILABLE",
   "CANCELLED",
   "RESOURCE_EXHAUSTED",
@@ -133,7 +131,6 @@ interface EngineConfigBase {
   /** Commit author identity; defaults to a generic Videobook author. */
   identity?: EngineIdentity;
   runtimeRetentionMs?: number;
-  similarity?: SimilarityConfig;
   semanticCommitBoundary?: (
     boundary: SemanticCommitBoundary,
     operationId: string,
@@ -189,216 +186,9 @@ export interface CatalogIntegritySnapshot {
   tableRowCounts: Record<string, number>;
 }
 
-export type SimilarityKind = "image" | "video" | "audio" | "text";
-
 export interface MediaOperationOptions {
   signal?: AbortSignal;
   timeoutMs?: number;
-}
-
-export interface SearchProviderNetworkAccess {
-  readonly modelDownloads: boolean;
-  readonly inference: boolean;
-}
-
-export interface SearchProviderConsent {
-  readonly modelDownloads?: boolean;
-  readonly inference?: boolean;
-}
-
-export interface SimilarityEmbeddingProvider {
-  /** Required at runtime for injected providers; omission fails closed before dispatch. */
-  readonly networkAccess?: SearchProviderNetworkAccess;
-  readonly embeddingSpace: string;
-  readonly dimensions: number;
-  prepare(options?: MediaOperationOptions): Promise<void>;
-  embedImage(sourcePath: string, options?: MediaOperationOptions): Promise<Float32Array>;
-  embedVideo(sourcePath: string, options?: MediaOperationOptions): Promise<{
-    vector: Float32Array;
-    frameCount: number;
-  }>;
-}
-
-export interface SimilarityTextChunk {
-  startOffset: number;
-  endOffset: number;
-  vector: Float32Array;
-}
-
-export interface SimilarityTextEmbeddingProvider {
-  /** Required at runtime for injected providers; omission fails closed before dispatch. */
-  readonly networkAccess?: SearchProviderNetworkAccess;
-  readonly embeddingSpace: string;
-  readonly dimensions: number;
-  prepare(options?: MediaOperationOptions): Promise<void>;
-  embedText(text: string, options?: MediaOperationOptions): Promise<SimilarityTextChunk[]>;
-}
-
-export interface SimilarityAudioEmbeddingProvider {
-  /** Required at runtime for injected providers; omission fails closed before dispatch. */
-  readonly networkAccess?: SearchProviderNetworkAccess;
-  readonly embeddingSpace: string;
-  readonly dimensions: number;
-  prepare(options?: MediaOperationOptions): Promise<void>;
-  embedAudio(sourcePath: string, options?: MediaOperationOptions): Promise<Float32Array>;
-}
-
-export interface SimilarityAudioConfig {
-  /** Application consent for this injected provider; does not inherit across modalities. */
-  providerConsent?: SearchProviderConsent;
-  /** A Hugging Face CLAP model ID or a local compatible model directory. */
-  modelId?: string;
-  /** Full remote commit SHA. Required for custom repositories; built-in models default to their pinned revision. */
-  modelRevision?: string;
-  /** A cache directory for the audio model. */
-  modelCacheDir?: string;
-  /** Refuse network downloads when the audio model is not already available. */
-  allowModelDownload?: boolean;
-  /** FFmpeg executable used to decode audio to mono PCM. */
-  ffmpegPath?: string;
-  /** Test and advanced-use escape hatch for a local audio embedding implementation. */
-  provider?: SimilarityAudioEmbeddingProvider;
-}
-
-export interface SimilarityTextConfig {
-  /** Application consent for this injected provider; does not inherit across modalities. */
-  providerConsent?: SearchProviderConsent;
-  /** A Hugging Face model ID or a local compatible model directory. */
-  modelId?: string;
-  /** Full remote commit SHA. Required for custom repositories; built-in models default to their pinned revision. */
-  modelRevision?: string;
-  /** A cache directory for the text model. */
-  modelCacheDir?: string;
-  /** Refuse network downloads when the text model is not already available. */
-  allowModelDownload?: boolean;
-  /** Maximum canonical text source size. Defaults to 1 MiB. */
-  maxSourceBytes?: number;
-  /** Maximum chunks per document. Defaults to 256. */
-  maxChunks?: number;
-  /** Test and advanced-use escape hatch for a local text embedding implementation. */
-  provider?: SimilarityTextEmbeddingProvider;
-}
-
-export interface SimilarityConfig {
-  /** Application consent for this injected provider; does not inherit across modalities. */
-  providerConsent?: SearchProviderConsent;
-  /** Enables local similarity when present on the engine configuration. */
-  modelCacheDir?: string;
-  /** A Hugging Face model ID or a local compatible model directory. */
-  modelId?: string;
-  /** Full remote commit SHA. Required for custom repositories; built-in models default to their pinned revision. */
-  modelRevision?: string;
-  /** Refuse network downloads when the model is not already available. */
-  allowModelDownload?: boolean;
-  ffmpegPath?: string;
-  ffprobePath?: string;
-  /** Test and advanced-use escape hatch for a local embedding implementation. */
-  provider?: SimilarityEmbeddingProvider;
-  /** Enables local CLAP audio similarity when present. */
-  audio?: SimilarityAudioConfig;
-  /** Enables semantic JSON, Markdown, and text similarity when present. */
-  text?: SimilarityTextConfig;
-}
-
-export interface SimilarityIndexOptions extends MediaOperationOptions {
-  force?: boolean;
-}
-
-export interface SimilarityQueryOptions extends MediaOperationOptions {
-  limit?: number;
-  minScore?: number;
-  includeSelf?: boolean;
-}
-
-export interface SimilarityIndexResult {
-  artifactId: string;
-  kind: SimilarityKind;
-  embeddingSpace: string;
-  frameCount: number | null;
-  chunkCount?: number;
-  reused: boolean;
-}
-
-export interface SimilarityStatus {
-  artifactId: string;
-  kind: SimilarityKind;
-  state: "not_indexed" | "ready";
-  embeddingSpace: string;
-  objectHash?: string;
-  frameCount?: number | null;
-  chunkCount?: number;
-  contentHash?: string;
-  updatedAt?: number;
-}
-
-export interface SimilarityMatch {
-  artifactId: string;
-  label?: string;
-  kind: SimilarityKind;
-  score: number;
-  exactBytes: boolean;
-  exactContent?: boolean;
-  embeddingSpace: string;
-  text?: {
-    sourcePath: string;
-    chunkIndex: number;
-    startOffset: number;
-    endOffset: number;
-    excerpt: string;
-    queryStartOffset?: number;
-    queryEndOffset?: number;
-  };
-  signals: {
-    global: number;
-  };
-}
-
-export interface SimilarityStats {
-  embeddingSpace: string;
-  imageCount: number;
-  videoCount: number;
-  audioCount: number;
-  textCount: number;
-  embeddingSpaces: Partial<Record<SimilarityKind, string>>;
-}
-
-export interface SimilarityPrepareOptions extends MediaOperationOptions {
-  kind?: SimilarityKind;
-}
-
-export type SimilarityTextQueryOptions = Omit<
-  SimilarityQueryOptions,
-  "includeSelf"
->;
-
-export interface SimilarityApi {
-  prepare(options?: SimilarityPrepareOptions): Promise<
-    Result<
-      {
-        embeddingSpace: string;
-        embeddingSpaces: Partial<Record<SimilarityKind, string>>;
-      },
-      EngineError
-    >
-  >;
-  index(
-    artifact: string,
-    options?: SimilarityIndexOptions,
-  ): Promise<Result<SimilarityIndexResult, EngineError>>;
-  rebuild(options?: {
-    kind?: SimilarityKind;
-    force?: boolean;
-  } & MediaOperationOptions): Promise<Result<SimilarityIndexResult[], EngineError>>;
-  status(artifact: string): Result<SimilarityStatus, EngineError>;
-  stats(): Result<SimilarityStats, EngineError>;
-  findSimilar(
-    artifact: string,
-    options?: SimilarityQueryOptions,
-  ): Promise<Result<SimilarityMatch[], EngineError>>;
-  findSimilarText(
-    query: string,
-    options?: SimilarityTextQueryOptions,
-  ): Promise<Result<SimilarityMatch[], EngineError>>;
 }
 
 export interface Book {

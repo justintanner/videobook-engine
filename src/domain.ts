@@ -13,7 +13,7 @@ import type {
   PinnedSearchResult,
 } from "./notebook/types.js";
 import type { EngineError, Result, Revision } from "./engine-types.js";
-import type { SearchQuery, SearchSignal } from "./mvp-contracts.js";
+import type { PinnedSearchSignal, SearchQuery } from "./mvp-contracts.js";
 import type { SearchLocation } from "./mvp-time.js";
 import { ok } from "./engine-types.js";
 import { normalizeSearchLocation } from "./mvp-time.js";
@@ -1770,7 +1770,7 @@ function rowToPinnedSearchResult(
     ),
     ...(representativeTick === undefined ? {} : { representativeTick }),
     query: parseJson<SearchQuery>(row.query_json, {}),
-    signals: parseJson<SearchSignal[]>(row.signals_json, []),
+    signals: parseJson<PinnedSearchSignal[]>(row.signals_json, []),
     selectedRevision: row.selected_revision,
     ordinal: row.ordinal,
     createdAt: row.created_at,

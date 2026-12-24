@@ -1,25 +1,12 @@
 import { createServer, type ServerResponse } from "node:http";
-import { mkdtemp, readFile, readdir, rm, stat, unlink, writeFile } from "node:fs/promises";
+import { mkdtemp, readdir, rm, stat, unlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
-import { createEngine, type ContentStore, type Engine, type SimilarityEmbeddingProvider } from "../src/index.js";
+import { createEngine, type ContentStore, type Engine } from "../src/index.js";
 
 const bytes = Buffer.from("local image contents");
 const cleanups: Array<() => Promise<void>> = [];
-const provider: SimilarityEmbeddingProvider = {
-  networkAccess: { modelDownloads: false, inference: false },
-  embeddingSpace: "local-media-test", dimensions: 3,
-  async prepare() {},
-  async embedImage(source) {
-    const input = await readFile(source);
-    return new Float32Array([input.length, input[0]!, 1]);
-  },
-  async embedVideo(source) {
-    return { vector: await this.embedImage(source), frameCount: 1 };
-  },
-};
-
 afterEach(async () => {
   for (const cleanup of cleanups.splice(0).reverse()) await cleanup();
 });
@@ -53,7 +40,7 @@ async function fixture() {
       await writeFile(destination, Buffer.from(await result.arrayBuffer()));
     },
   };
-  const open = () => createEngine({ rootDir: root, initialBookName: "local", remoteObjects: remote, similarity: { provider } });
+  const open = () => createEngine({ rootDir: root, initialBookName: "local", remoteObjects: remote });
   let engine: Engine = open();
   cleanups.push(async () => {
     for (const response of held) response.destroy();
@@ -90,7 +77,7 @@ describe("local media scope", () => {
     const root = await mkdtemp(join(tmpdir(), "videobook-local-catalog-"));
     const catalog = join(root, "remote-catalog");
     const engine = createEngine({
-      rootDir: join(root, "book"), initialBookName: "local catalog", similarity: { provider },
+      rootDir: join(root, "book"), initialBookName: "local catalog",
       catalogBackup: { name: "backup", url: `file://${catalog}` },
     });
     cleanups.push(async () => {
@@ -101,8 +88,13 @@ describe("local media scope", () => {
     const artifact = value(await engine.artifacts.create("image", "Original"));
     value(await engine.files.write(artifact.artifactId, "original.png", bytes));
     const revision = engine.head;
-    expect((await engine.similarity.index(artifact.artifactId)).ok).toBe(true);
-    expect((await engine.similarity.findSimilar(artifact.artifactId)).ok).toBe(true);
+    const objectHash = value(await engine.files.manifest(artifact.artifactId)).files[0]!.objectHash;
+    expect(engine.search.index({
+      artifactId: artifact.artifactId, objectHash,
+      location: { kind: "still", artifactId: artifact.artifactId, sourcePath: "original.png", objectHash },
+      entries: [{ kind: "description", text: "A local image" }],
+    }).ok).toBe(true);
+    expect(value(engine.search.query({ text: "local image" })).hits).toHaveLength(1);
     expect((await engine.history.restoreArtifact(artifact.artifactId, revision)).ok).toBe(true);
     expect((await engine.history.restore(revision)).ok).toBe(true);
     await expect(stat(catalog)).rejects.toMatchObject({ code: "ENOENT" });
@@ -166,18 +158,6 @@ describe("local media scope", () => {
     expect(() => first.engine.withLocalMedia(() => { throw new Error("callback failure"); })).toThrow("callback failure");
     expect(value(await first.engine.files.read(first.artifactId, "original.png"))).toEqual(bytes);
     expect(first.calls).toEqual(["download"]);
-  });
-
-  it("guards compatibility indexing and rebuilding automatically while cached indexing succeeds", async () => {
-    const f = await fixture();
-    expect((await f.engine.similarity.index(f.artifactId)).ok).toBe(true);
-    expect((await f.engine.similarity.findSimilar(f.artifactId)).ok).toBe(true);
-    expect(f.calls).toEqual([]);
-    await f.removeLocalBytes();
-    expect(await f.engine.similarity.index(f.artifactId, { force: true })).toMatchObject({ ok: false, error: { code: "MEDIA_MISSING" } });
-    expect(await f.engine.similarity.rebuild({ force: true })).toMatchObject({ ok: false, error: { code: "MEDIA_MISSING" } });
-    expect((await f.engine.similarity.findSimilar(f.artifactId)).ok).toBe(true);
-    expect(f.calls).toEqual([]);
   });
 
   it.each(["artifact", "book"])("commits %s history restoration with missing bytes, deferring explicit retrieval", async (kind) => {

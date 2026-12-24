@@ -19,9 +19,9 @@ The typed fixtures cover every P0 edit operation and the main cross-repository
 projections. The equivalent checked-in JSON fixture is exported as
 `videobook-engine/fixtures/v5`. Contract objects use rational, half-open media
 ranges and immutable object-hash-qualified stream references. The legacy
-schema-v4 timeline compiles into the sequences model at import; the schema-v4
-similarity API remains a compatibility surface until it compiles into
-temporal-search semantics.
+schema-v4 timeline compiles into the sequences model at import. Search is plain
+text ordered by date ([Search](search.md)); the similarity and temporal-index
+contracts of earlier releases are gone.
 
 See [schema-v4 migration](v4-migration.md) for dry-run checks, media
 conversion, cancellation, retry, and application switching requirements.

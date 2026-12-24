@@ -4,7 +4,6 @@ import type {
   EngineConfig,
   Job,
   JobState,
-  SimilarityApi,
 } from "./engine-types.js";
 import { createBookApi } from "./books.js";
 import { createArtifactsApi } from "./artifacts.js";
@@ -30,13 +29,12 @@ import { createStorageApi } from "./storage.js";
 import { EngineContext } from "./context.js";
 import { JobQueue } from "./job-queue.js";
 import { canonicalJson } from "./store.js";
-import { createSimilarityApi } from "./similarity.js";
 import { createStreamsApi } from "./streams.js";
 import { createTranscriptsApi } from "./transcripts.js";
 import { createSequencesApi } from "./sequences.js";
 import { createTagsApi } from "./tags.js";
 import { createEditsApi } from "./edits.js";
-import { clearTemporalSearchCache, createTemporalSearchApi } from "./temporal-search.js";
+import { createSearchApi } from "./search.js";
 
 export class Engine {
   readonly book;
@@ -49,7 +47,7 @@ export class Engine {
   readonly transcripts;
   readonly sequences;
   readonly edits;
-  readonly temporalSearch;
+  readonly search;
   readonly entities;
   readonly notebooks;
   readonly prompts;
@@ -62,7 +60,6 @@ export class Engine {
   readonly logs;
   readonly settings;
   readonly jobs;
-  readonly similarity: SimilarityApi;
   readonly ready: Promise<void>;
 
   private readonly context: EngineContext;
@@ -80,7 +77,7 @@ export class Engine {
     this.transcripts = createTranscriptsApi(this.context);
     this.sequences = createSequencesApi(this.context);
     this.edits = createEditsApi(this.context);
-    this.temporalSearch = createTemporalSearchApi(this.context);
+    this.search = createSearchApi(this.context);
     this.entities = createEntitiesApi(this.context);
     this.notebooks = createNotebooksApi(this.context);
     this.prompts = createPromptsApi(this.context);
@@ -94,7 +91,6 @@ export class Engine {
 
     const runtime = createRuntimeApi(this.context);
     this.settings = runtime.settings;
-    this.similarity = createSimilarityApi(this.context);
     const queue = new JobQueue(
       this.context.store,
       (reference) => this.context.artifactRow(reference).artifact_id,
@@ -178,7 +174,6 @@ export class Engine {
   close(): void {
     if (this.closed) return;
     this.closed = true;
-    clearTemporalSearchCache(this.context);
     this.context.close();
   }
 

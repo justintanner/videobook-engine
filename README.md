@@ -72,7 +72,7 @@ engine.close();
 - **Every change is a revision.** Each semantic mutation creates a Dolt revision that records its operation and write set. Restores are new forward revisions; the engine never rewrites history.
 - **Content-addressed files.** File bytes are immutable SHA-256 objects. Workspaces are disposable copies materialized on demand, so deleting one loses nothing.
 - **Notebooks and timelines.** Normalized characters, prompts and scenes, notebook graph documents, and a sequence, track and clip timeline model with transactional edit operations.
-- **Local similarity search.** Optional CLIP and CLAP embeddings for images, video and audio, plus text similarity. Models are pinned, checksum-verified and loaded from the local cache unless you allow a download.
+- **Plain text search by date.** The application indexes transcripts, on-screen text and descriptions per moment. A query matches that text and the labels and returns hits newest first, with no models and no network access.
 - **Backups and portable archives.** Snapshot an idle book into a single verified archive, or publish objects and push the catalog to remote storage.
 
 On disk, an engine root looks like this:
@@ -106,7 +106,8 @@ rootDir/
 - `engine.jobs`, `engine.status`, `engine.settings`, and `engine.logs` —
   runtime coordination
 - `engine.storage` — object publication and catalog backup
-- `engine.similarity` — optional local media and text similarity
+- `engine.search` — plain text search over indexed moments and labels,
+  ordered by date
 
 Public domain operations return `Result<T, EngineError>`. Browser clients can import `videobook-engine/tag-values` and `videobook-engine/book-slug` without loading the native dependencies.
 
@@ -118,24 +119,17 @@ Public domain operations return `Result<T, EngineError>`. Browser clients can im
 | | [Book roots and names](https://github.com/justintanner/videobook-engine/blob/main/docs/book-roots.md) | One book per root, name slugs, disposable roots and artifact identity |
 | | [API surface](https://github.com/justintanner/videobook-engine/blob/main/docs/api.md) | Every API group, delete semantics and the API benchmark |
 | | [Revisions and restores](https://github.com/justintanner/videobook-engine/blob/main/docs/revisions.md) | Inspecting history, forward restores and future forks |
-| | [Similarity](https://github.com/justintanner/videobook-engine/blob/main/docs/similarity.md) | Media and text similarity, offline models and local-media scopes |
+| | [Search](https://github.com/justintanner/videobook-engine/blob/main/docs/search.md) | Indexing text, date-ordered queries and catalogs from earlier releases |
 | | [Backups](https://github.com/justintanner/videobook-engine/blob/main/docs/backups.md) | Portable book archives and remote object and catalog backup |
 | **Reference** | [Storage model](https://github.com/justintanner/videobook-engine/blob/main/docs/storage-model.md) | The on-disk layout and the versioned and local-only tables |
 | | [Engine layout](https://github.com/justintanner/videobook-engine/blob/main/docs/engine-layout.md) | Every schema column, relationship and index, and the merge policy |
 | | [MVP contracts](https://github.com/justintanner/videobook-engine/blob/main/docs/mvp-contracts.md) | The versioned media-time, sequence, search and edit contracts |
 | | [Schema-v4 migration](https://github.com/justintanner/videobook-engine/blob/main/docs/v4-migration.md) | Dry runs, media conversion and switching an application over |
-| | [Media limits](https://github.com/justintanner/videobook-engine/blob/main/docs/media-limits.md) | Bounds on local media decoding for search and similarity |
 | | [Semantic durability](https://github.com/justintanner/videobook-engine/blob/main/docs/semantic-durability.md) | How semantic commits recover after a crash |
-| **Models** | [Model revisions](https://github.com/justintanner/videobook-engine/blob/main/docs/model-revisions.md) | Pinning custom similarity models and reusing them offline |
-| | [Model integrity](https://github.com/justintanner/videobook-engine/blob/main/docs/model-integrity.md) | Checksum verification and cache repair |
-| | [Model isolation](https://github.com/justintanner/videobook-engine/blob/main/docs/model-isolation.md) | Running local models in isolated worker processes |
-| | [Model download policy](https://github.com/justintanner/videobook-engine/blob/main/docs/model-download-policy.md) | When the engine may download a model |
-| | [Search provider consent](https://github.com/justintanner/videobook-engine/blob/main/docs/search-provider-consent.md) | Network capabilities and consent for injected providers |
 | **Project** | [Edit performance](https://github.com/justintanner/videobook-engine/blob/main/docs/edit-performance.md) | Edit preview and commit latency distributions |
-| | [Temporal search performance](https://github.com/justintanner/videobook-engine/blob/main/docs/temporal-search-performance.md) | The 100,000-moment search benchmark and its baseline |
 | | [DoltLite staging](https://github.com/justintanner/videobook-engine/blob/main/docs/doltlite-staging.md) | The pinned DoltLite dependency and native merge verification |
 | | [Release evidence](https://github.com/justintanner/videobook-engine/blob/main/docs/release-evidence.md) | What was verified for each published release |
-| | [MVP requirements](https://github.com/justintanner/videobook-engine/blob/main/docs/mvp-prd.md) | Temporal search, sequence and edit-engine requirements |
+| | [MVP requirements](https://github.com/justintanner/videobook-engine/blob/main/docs/mvp-prd.md) | The original search, sequence and edit-engine requirements |
 
 ## Development
 
@@ -152,5 +146,5 @@ Tests use real embedded Dolt databases and temporary filesystems. `npm run test:
 ## Status
 
 - **Pre-alpha.** The API and the catalog schema still change between releases. Recent catalog versions upgrade in place; the [storage model](https://github.com/justintanner/videobook-engine/blob/main/docs/storage-model.md) says which.
-- **Platforms.** macOS arm64 and x64, Linux x64 and arm64, and Windows x64. The local similarity models need Apple Silicon on a Mac.
+- **Platforms.** macOS arm64 and x64, Linux x64 and arm64, and Windows x64.
 - **Built for Videobook.** The engine is developed alongside [Videobook](https://github.com/justintanner/videobook), which is its main consumer.

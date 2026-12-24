@@ -47,7 +47,7 @@ flowchart LR
   CAS --> WS[Disposable artifact workspace]
   MAP --> WS
 
-  JOBS[Jobs, leases, status, similarity] --> RUNTIME[Ignored runtime tables]
+  JOBS[Jobs, leases, status, search] --> RUNTIME[Ignored runtime tables]
   RUNTIME -. never staged .-> DB
 ```
 
@@ -83,7 +83,7 @@ flowchart LR
   artifact's streams and transcripts in the same semantic transaction.
   Sequence clips, caption selections, notebook references, and pinned search
   results still block deletion. Omitting the option retains the default
-  stream/transcript reference guard. Temporal runtime rows are removed with
+  stream/transcript reference guard. Search index rows are removed with
   the artifact; prior source and transcript revisions remain readable.
 - Objects are content-immutable but forgettable. `engine.storage.deleteObject`
   forgets one object (refusing `IN_USE` references at HEAD unless forced);
@@ -178,8 +178,8 @@ validation, and count duplicate dismissals only once. The browser-safe
 (every identity), `any` (at least one), and `kinds`, with keyset paging and
 a total that counts every match rather than the current page.
 `engine.tags.candidates` returns the unpaged matching IDs so the
-application can compose a tag filter with temporal or semantic search
-before either applies a limit. `engine.tags.facets` counts distinct
+application can compose a tag filter with text search before it applies a
+limit. `engine.tags.facets` counts distinct
 matching artifacts per identity, and `engine.tags.suggest` completes known
 keys by prefix and facet; both prefer the manual display label. The
 effective-tag rule is written once as SQL in `src/tag-queries.ts` and once
@@ -450,7 +450,7 @@ schema additionally defines every index below.
 
 ## Local-only runtime schema
 
-All 14 runtime tables live in `videobook.db`, but match `runtime_%` and must
+All 15 runtime tables live in `videobook.db`, but match `runtime_%` and must
 never be staged. They coordinate work or cache derivable data.
 
 ### Engine coordination
@@ -470,13 +470,12 @@ never be staged. They coordinate work or cache derivable data.
 | `runtime_usage` | `id TEXT`<br>`provider TEXT`<br>`external_id TEXT?`<br>`activity TEXT`<br>`model TEXT`<br>`status TEXT`<br>`basis TEXT`<br>`input_tokens BIGINT?`<br>`output_tokens BIGINT?`<br>`cached_tokens BIGINT?`<br>`token_based INTEGER`<br>`cost_nanos BIGINT?`<br>`body_json TEXT`<br>`created_at BIGINT`<br>`updated_at BIGINT`<br>`estimate_nanos BIGINT?`<br>`actual_basis TEXT?`<br>`run_id TEXT?`<br>`cell_id TEXT?`<br>`job_id TEXT?` | `id PK`; `(provider, external_id) UQ`. One row per provider call; see [Usage ledger](#usage-ledger). |
 | `runtime_commit_outbox` | `operation_id TEXT`<br>`tables_json TEXT`<br>`message TEXT`<br>`created_at INTEGER` | `operation_id PK`. Crash-recovery bridge between a committed SQL mutation and its Dolt commit. |
 
-### Similarity and search caches
+### Search index
 
 | Table | Columns | Keys, constraints, and purpose |
 | --- | --- | --- |
-| `runtime_similarity_embeddings` | `id INTEGER AUTOINCREMENT`<br>`artifact_id TEXT`<br>`kind TEXT`<br>`source_path TEXT`<br>`object_hash TEXT`<br>`embedding_space TEXT`<br>`dimensions INTEGER`<br>`vector_blob BLOB`<br>`frame_count INTEGER?`<br>`updated_at INTEGER` | `id PK`; `(artifact_id, embedding_space) UQ`; `kind CHECK IN (image, video, audio)`. Derivable media vectors. |
-| `runtime_text_similarity_documents` | `id INTEGER AUTOINCREMENT`<br>`artifact_id TEXT`<br>`source_path TEXT`<br>`object_hash TEXT`<br>`content_hash TEXT`<br>`embedding_space TEXT`<br>`dimensions INTEGER`<br>`chunk_count INTEGER`<br>`updated_at INTEGER` | `id PK`; `(artifact_id, embedding_space) UQ`. One derivable text-index document per artifact and embedding space. |
-| `runtime_text_similarity_chunks` | `id INTEGER AUTOINCREMENT`<br>`document_id INTEGER`<br>`artifact_id TEXT`<br>`embedding_space TEXT`<br>`chunk_index INTEGER`<br>`start_offset INTEGER`<br>`end_offset INTEGER`<br>`chunk_text TEXT`<br>`dimensions INTEGER`<br>`vector_blob BLOB`<br>`updated_at INTEGER` | `id PK`; `(document_id, chunk_index) UQ`; document `FK → runtime_text_similarity_documents.id ON DELETE CASCADE`. Derivable chunk vectors and source spans. |
+| `runtime_search_artifacts` | `artifact_id TEXT`<br>`object_hash TEXT`<br>`location_json TEXT`<br>`representative_tick INTEGER?`<br>`entry_count INTEGER`<br>`indexed_at INTEGER` | `artifact_id PK`. One row per indexed artifact: the source object its locations refer to and the location of the whole artifact. Stale once `artifact_files` no longer maps that object. |
+| `runtime_search_text` | `entry_id TEXT`<br>`artifact_id TEXT`<br>`ordinal INTEGER`<br>`kind TEXT`<br>`text TEXT`<br>`folded TEXT`<br>`location_json TEXT`<br>`representative_tick INTEGER?`<br>`artifact_created_at INTEGER` | `entry_id PK`; `(artifact_id, ordinal) UQ`; `kind` is `transcript`, `ocr`, `description` or `metadata`. One piece of searchable text at one moment; `folded` is the case- and width-insensitive form queries match. |
 
 ### Runtime indexes
 
@@ -495,13 +494,7 @@ never be staged. They coordinate work or cache derivable data.
 | `runtime_usage_run` | `runtime_usage(run_id)` |
 | `runtime_usage_cell` | `runtime_usage(cell_id)` |
 | `runtime_usage_job` | `runtime_usage(job_id)` |
-| `runtime_similarity_kind` | `runtime_similarity_embeddings(kind, embedding_space, updated_at)` |
-| `runtime_similarity_object` | `runtime_similarity_embeddings(object_hash, embedding_space)` |
-| `runtime_text_similarity_lookup` | `runtime_text_similarity_documents(embedding_space, updated_at)` |
-| `runtime_text_similarity_object` | `runtime_text_similarity_documents(object_hash, embedding_space)` |
-| `runtime_text_similarity_content` | `runtime_text_similarity_documents(content_hash, embedding_space)` |
-| `runtime_text_similarity_chunk_lookup` | `runtime_text_similarity_chunks(embedding_space, document_id, chunk_index)` |
-| `runtime_text_similarity_chunk_document` | `runtime_text_similarity_chunks(document_id, chunk_index)` |
+| `runtime_search_text_date` | `runtime_search_text(artifact_created_at, artifact_id, ordinal)` |
 
 ### Usage ledger
 
@@ -712,7 +705,7 @@ the engine deliberately does not implement it.
 | `messages.body_json` | Accepted permanent | Small per-row authored conversation record. |
 | `pinned_search_results.query_json`/`signals_json`/`representative_json`, `cell_references.snapshot_json` | Accepted permanent | Small selection snapshots; may embed short excerpts. Snapshot `objectHash` values are honored as loose GC roots. |
 | `runs.cell_order_json`/`outputs_json`/`error`, `book_metadata`/`artifact_metadata.value_json` | Accepted permanent | Structural or small key/value data. |
-| `runtime_segment_text.text`, `runtime_text_similarity_chunks.chunk_text` | Out of scope | `runtime_*` tables are never versioned or pushed, so they never enter the public record; rebuild or drop them locally at will. |
+| `runtime_search_text.text` | Out of scope | `runtime_*` tables are never versioned or pushed, so they never enter the public record; rebuild or drop them locally at will. |
 
 ## Video-editing structures exposed today
 
@@ -807,8 +800,8 @@ status, and error. Entities provide structured prompts, characters, and scenes.
 ### Derived editing support
 
 - `audio_waveforms.peaks_json` is the current waveform data contract.
-- Media similarity uses image/video/audio vectors; text similarity uses
-  document/chunk vectors. These are local, rebuildable caches.
+- Text search uses the entries the application indexes per moment. They are a
+  local, rebuildable cache.
 - Work kinds cover rendering, trimming, cropping, splicing, reversing, speed
   changes, audio replacement, transcription, isolation, cut/SFX application,
   and finalization. These describe running work; they are not yet normalized
@@ -938,7 +931,7 @@ must reproduce a render.
 | Asset tag state, precedence, and snapshots | [`src/tags.ts`](../src/tags.ts), [`src/tag-values.ts`](../src/tag-values.ts) |
 | Asset tag schema upgrade (24 to 25) | [`src/migrate-tags-v24.ts`](../src/migrate-tags-v24.ts) |
 | Sequence reads/structure and transactional edits | [`src/sequences.ts`](../src/sequences.ts), [`src/edits.ts`](../src/edits.ts) |
-| Public manifest, job, status, and similarity types | [`src/engine-types.ts`](../src/engine-types.ts) |
+| Public manifest, job and status types | [`src/engine-types.ts`](../src/engine-types.ts) |
 | Entity/notebook graph types | [`src/notebook/types.ts`](../src/notebook/types.ts) |
 | Revision and action projections/restores | [`src/history.ts`](../src/history.ts), [`src/history-types.ts`](../src/history-types.ts) |
 | Media naming and discovery conventions | [`src/media.ts`](../src/media.ts) |

@@ -20,14 +20,9 @@ import {
   type ContentStore,
   type EditIntent,
   type Engine,
-  type IndexManifest,
   type NotebookCell,
   type Result,
-  type SimilarityAudioEmbeddingProvider,
-  type SimilarityEmbeddingProvider,
-  type SimilarityTextEmbeddingProvider,
-  type TemporalIndexObservation,
-  type TemporalSearchProvider,
+  type SearchTextEntry,
 } from "../src/index.js";
 
 export const API_BENCHMARK_GROUPS = [
@@ -41,7 +36,7 @@ export const API_BENCHMARK_GROUPS = [
   "transcripts",
   "sequences",
   "edits",
-  "temporalSearch",
+  "search",
   "entities",
   "notebooks",
   "prompts",
@@ -52,7 +47,6 @@ export const API_BENCHMARK_GROUPS = [
   "logs",
   "settings",
   "jobs",
-  "similarity",
 ] as const;
 
 export type ApiBenchmarkGroup = (typeof API_BENCHMARK_GROUPS)[number];
@@ -132,21 +126,6 @@ const QUICK_OPTIONS: ApiBenchmarkOptions = {
   retainFixture: false,
 };
 
-const temporalManifest: IndexManifest = {
-  manifestId: "api-benchmark-temporal-v1",
-  provider: "api-benchmark",
-  modelId: "deterministic-vector",
-  modelRevision: "1",
-  license: "test-only",
-  embeddingSpace: "api-benchmark-3d-v1",
-  dimensions: 3,
-  modalities: ["visual", "speech", "ocr", "audio", "metadata"],
-  supportedLanguages: ["en"],
-  preprocessingVersion: "1",
-  extractorVersion: "1",
-  createdAt: 1,
-};
-
 class BenchmarkRecorder {
   private readonly recorded = new Map<string, RecordedOperation>();
 
@@ -211,59 +190,6 @@ class MemoryContentStore implements ContentStore {
   }
 }
 
-const mediaSimilarityProvider: SimilarityEmbeddingProvider = {
-  networkAccess: { modelDownloads: false, inference: false },
-  embeddingSpace: "api-benchmark-media-v1",
-  dimensions: 3,
-  async prepare() {},
-  async embedImage(sourcePath) {
-    return vectorFor(await readFile(sourcePath));
-  },
-  async embedVideo(sourcePath) {
-    return {
-      vector: vectorFor(await readFile(sourcePath)),
-      frameCount: 1,
-    };
-  },
-};
-
-const audioSimilarityProvider: SimilarityAudioEmbeddingProvider = {
-  networkAccess: { modelDownloads: false, inference: false },
-  embeddingSpace: "api-benchmark-audio-v1",
-  dimensions: 3,
-  async prepare() {},
-  async embedAudio(sourcePath) {
-    return vectorFor(await readFile(sourcePath));
-  },
-};
-
-const textSimilarityProvider: SimilarityTextEmbeddingProvider = {
-  networkAccess: { modelDownloads: false, inference: false },
-  embeddingSpace: "api-benchmark-text-v1",
-  dimensions: 3,
-  async prepare() {},
-  async embedText(text) {
-    return [
-      {
-        startOffset: 0,
-        endOffset: text.length,
-        vector: vectorFor(Buffer.from(text)),
-      },
-    ];
-  },
-};
-
-class BenchmarkTemporalProvider implements TemporalSearchProvider {
-  readonly networkAccess = { modelDownloads: false, inference: false };
-  readonly manifestId = temporalManifest.manifestId;
-
-  async prepare(): Promise<void> {}
-
-  async embedText(text: string): Promise<Float32Array> {
-    return vectorFor(Buffer.from(text));
-  }
-}
-
 export function quickApiBenchmarkOptions(): ApiBenchmarkOptions {
   return { ...QUICK_OPTIONS };
 }
@@ -289,11 +215,6 @@ export async function runFullApiBenchmark(
         workspaceDir,
         initialBookName: "api-benchmark",
         remoteObjects,
-        similarity: {
-          provider: mediaSimilarityProvider,
-          audio: { provider: audioSimilarityProvider },
-          text: { provider: textSimilarityProvider },
-        },
       }),
     );
     await recorder.measure("engine.ready", "lifecycle", () => engine!.ready);
@@ -318,17 +239,11 @@ export async function runFullApiBenchmark(
       seeded,
     );
     await exerciseSequencesAndEdits(engine, recorder, stream);
-    await exerciseTemporalSearch(
-      engine,
-      recorder,
-      stream,
-      options.momentCount,
-    );
+    await exerciseSearch(engine, recorder, stream, options.momentCount);
     await exerciseDomainApis(engine, recorder);
     await exerciseCommunicationsAndHistory(engine, recorder, seeded);
     await exerciseStatus(engine, recorder, seeded);
     await exerciseRuntimeApis(engine, recorder, seeded);
-    await exerciseSimilarity(engine, recorder, seeded);
     await exerciseStorage(engine, recorder, scratch);
     await exerciseDestructiveHistory(engine, recorder, seeded);
 
@@ -339,11 +254,6 @@ export async function runFullApiBenchmark(
         dataDir,
         workspaceDir,
         remoteObjects,
-        similarity: {
-          provider: mediaSimilarityProvider,
-          audio: { provider: audioSimilarityProvider },
-          text: { provider: textSimilarityProvider },
-        },
       }),
     );
     await recorder.measure("engine.reopen-ready", "lifecycle", () =>
@@ -1003,162 +913,70 @@ async function exerciseSequencesAndEdits(
   );
 }
 
-async function exerciseTemporalSearch(
+async function exerciseSearch(
   engine: Engine,
   recorder: BenchmarkRecorder,
   stream: ArtifactStream,
   momentCount: number,
 ): Promise<void> {
-  await recorder.measure("temporalSearch.providers.register", "runtime", () =>
-    engine.temporalSearch.providers.register(new BenchmarkTemporalProvider()),
-  );
-  await recorder.measure("temporalSearch.providers.list", "read", () =>
-    engine.temporalSearch.providers.list(),
-  );
-  value(
-    await recorder.measure("temporalSearch.manifests.register", "runtime", () =>
-      engine.temporalSearch.manifests.register(temporalManifest),
-    ),
-  );
-  await recorder.measure("temporalSearch.manifests.list", "read", () =>
-    engine.temporalSearch.manifests.list(),
-  );
-  value(
-    await recorder.measure("temporalSearch.manifests.get", "read", () =>
-      engine.temporalSearch.manifests.get(temporalManifest.manifestId),
-    ),
-  );
-  value(
-    await recorder.measure("temporalSearch.plan", "read", () =>
-      engine.temporalSearch.plan(
-        stream.artifactId,
-        stream.objectHash,
-        temporalManifest.manifestId,
-        "api-benchmark-generation",
-      ),
-    ),
-  );
-
-  const observations = Array.from(
+  const entries = Array.from(
     { length: momentCount },
-    (_, index): TemporalIndexObservation => {
+    (_, index): SearchTextEntry => {
       const startTick = index % 59_999;
       return {
-        artifactId: stream.artifactId,
-        objectHash: stream.objectHash,
-        streamId: stream.streamId,
-        range: {
-          streamId: stream.streamId,
-          objectHash: stream.objectHash,
-          startTick,
-          durationTicks: 1,
-          timeBase: stream.timeBase,
+        kind: "description",
+        text: `benchmark moment ${index}`,
+        location: {
+          kind: "timed",
+          artifactId: stream.artifactId,
+          range: {
+            streamId: stream.streamId,
+            objectHash: stream.objectHash,
+            startTick,
+            durationTicks: 1,
+            timeBase: stream.timeBase,
+          },
         },
-        kind: "shot",
         representativeTick: startTick,
-        segmentationVersion: "api-benchmark-1",
-        texts: [
-          {
-            kind: "description",
-            language: "en",
-            text: `benchmark moment ${index}`,
-          },
-        ],
-        embeddings: [
-          {
-            modality: "visual",
-            embeddingSpace: temporalManifest.embeddingSpace,
-            vector: [
-              (index % 3) / 2,
-              ((index + 1) % 3) / 2,
-              ((index + 2) % 3) / 2,
-            ],
-            sourceHash: `${stream.objectHash}:${index}`,
-          },
-        ],
-        fingerprints: [
-          {
-            kind: "perceptual",
-            value: `benchmark-${index}`,
-            extractorVersion: "1",
-          },
-        ],
       };
     },
   );
-  value(
-    await recorder.measure("temporalSearch.commitBatch", "runtime", () =>
-      engine.temporalSearch.commitBatch({
+  const index = () =>
+    engine.search.index({
+      artifactId: stream.artifactId,
+      objectHash: stream.objectHash,
+      location: {
+        kind: "timed",
         artifactId: stream.artifactId,
-        objectHash: stream.objectHash,
-        manifestId: temporalManifest.manifestId,
-        generation: "api-benchmark-generation",
-        phase: "visual",
-        maxUnits: momentCount,
-        observations,
-        coveredRanges: [
-          {
-            streamId: stream.streamId,
-            objectHash: stream.objectHash,
-            startTick: 0,
-            durationTicks: 60_000,
-            timeBase: stream.timeBase,
-          },
-        ],
-        totalUnits: momentCount,
-        complete: true,
-      }),
+        range: {
+          streamId: stream.streamId,
+          objectHash: stream.objectHash,
+          startTick: 0,
+          durationTicks: 60_000,
+          timeBase: stream.timeBase,
+        },
+      },
+      entries,
+    });
+  value(await recorder.measure("search.index", "runtime", index));
+  value(
+    await recorder.measure("search.coverage", "read", () =>
+      engine.search.coverage(stream.artifactId),
     ),
   );
   value(
-    await recorder.measure("temporalSearch.activate", "runtime", () =>
-      engine.temporalSearch.activate(
-        temporalManifest.manifestId,
-        "api-benchmark-generation",
-      ),
-    ),
-  );
-  value(
-    await recorder.measure("temporalSearch.coverage", "read", () =>
-      engine.temporalSearch.coverage(stream.artifactId),
-    ),
-  );
-  value(
-    await recorder.measure("temporalSearch.query", "read", () =>
-      engine.temporalSearch.query({
+    await recorder.measure("search.query", "read", () =>
+      engine.search.query({
         text: "benchmark moment",
         sourceArtifactIds: [stream.artifactId],
         limit: 20,
       }),
     ),
   );
+  await recorder.measure("search.stats", "read", () => engine.search.stats());
   value(
-    await recorder.measure("temporalSearch.queryPrepared", "read", () =>
-      engine.temporalSearch.queryPrepared(
-        {
-          sourceArtifactIds: [stream.artifactId],
-          modalities: ["visual"],
-          limit: 20,
-        },
-        {
-          kind: "image",
-          embeddingSpace: temporalManifest.embeddingSpace,
-          vector: [1, 0, 0],
-        },
-      ),
-    ),
-  );
-  await recorder.measure("temporalSearch.stats", "read", () =>
-    engine.temporalSearch.stats(),
-  );
-  value(
-    await recorder.measure("temporalSearch.invalidate", "runtime", () =>
-      engine.temporalSearch.invalidate(stream.artifactId, stream.objectHash),
-    ),
-  );
-  value(
-    await recorder.measure("temporalSearch.cleanup", "runtime", () =>
-      engine.temporalSearch.cleanup(),
+    await recorder.measure("search.remove", "runtime", () =>
+      engine.search.remove(stream.artifactId),
     ),
   );
 }
@@ -1609,54 +1427,6 @@ async function exerciseRuntimeApis(
   reaper.stop();
 }
 
-async function exerciseSimilarity(
-  engine: Engine,
-  recorder: BenchmarkRecorder,
-  seeded: Awaited<ReturnType<typeof seedArtifacts>>,
-): Promise<void> {
-  value(
-    await recorder.measure("similarity.prepare", "runtime", () =>
-      engine.similarity.prepare(),
-    ),
-  );
-  const indexable = seeded.artifacts.slice(0, Math.min(8, seeded.artifacts.length));
-  for (const artifact of indexable) {
-    value(
-      await recorder.measure("similarity.index", "runtime", () =>
-        engine.similarity.index(artifact.artifactId),
-      ),
-    );
-  }
-  value(
-    await recorder.measure("similarity.status", "read", () =>
-      engine.similarity.status(indexable[0]!.artifactId),
-    ),
-  );
-  value(
-    await recorder.measure("similarity.stats", "read", () =>
-      engine.similarity.stats(),
-    ),
-  );
-  value(
-    await recorder.measure("similarity.findSimilar", "read", () =>
-      engine.similarity.findSimilar(indexable[0]!.artifactId, {
-        includeSelf: true,
-        limit: 10,
-      }),
-    ),
-  );
-  value(
-    await recorder.measure("similarity.findSimilarText", "read", () =>
-      engine.similarity.findSimilarText("benchmark payload", { limit: 10 }),
-    ),
-  );
-  value(
-    await recorder.measure("similarity.rebuild", "runtime", () =>
-      engine.similarity.rebuild(),
-    ),
-  );
-}
-
 async function exerciseStorage(
   engine: Engine,
   recorder: BenchmarkRecorder,
@@ -1757,24 +1527,6 @@ function primaryFilename(kind: ArtifactKind): string {
   if (kind === "audio") return "original.wav";
   if (kind === "image") return "original.jpg";
   return "original.md";
-}
-
-function vectorFor(data: Buffer): Float32Array {
-  let first = 1;
-  let second = 1;
-  let third = 1;
-  for (let index = 0; index < data.length; index += 1) {
-    const value = data[index]!;
-    if (index % 3 === 0) first += value;
-    else if (index % 3 === 1) second += value;
-    else third += value;
-  }
-  const magnitude = Math.hypot(first, second, third);
-  return Float32Array.from([
-    first / magnitude,
-    second / magnitude,
-    third / magnitude,
-  ]);
 }
 
 function value<T, E extends { message: string }>(result: Result<T, E>): T {

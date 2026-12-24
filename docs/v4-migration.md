@@ -65,7 +65,7 @@ new stream profiles, and the legacy source location. Legacy action/operation
 history remains in that source; it is not injected into current Dolt history.
 Legacy terminal job records remain part of the source audit, while current
 runtime job IDs start fresh. Old similarity rows are discarded. The application
-must queue indexing under its configured current manifests after switching.
+must index its text for search again after switching.
 
 Migration builds in a uniquely named sibling temporary directory and publishes
 by rename only after its catalog, objects, notebook state, timeline, report,

@@ -25,7 +25,7 @@ Archive format 1 contains `manifest.json`, `catalog.db`, and one
 book identity, semantic HEAD, engine/schema versions, and every object's size
 and SHA-256. The catalog retains Dolt history and runtime records; source
 catalog remotes, publication receipts for remote storage, and workspace cache
-entries are removed. Credentials, model caches, and duplicate workspaces are
+entries are removed. Credentials and duplicate workspaces are
 outside the format. Missing non-forgotten objects fail export; forgotten media
 remains forgotten. Workspaces materialize from canonical objects on demand.
 
