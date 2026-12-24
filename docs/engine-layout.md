@@ -736,7 +736,10 @@ frame rate, the stream time base, and the clip's speed. An end trim keeps the
 in-point, a start trim keeps the out-point, and a longer clip takes more
 source. A reversed clip plays from the end of its range, so the same rules
 apply from that end. A trim that needs source past either end of the stream
-returns `INVALID_RANGE`.
+returns `INVALID_RANGE`. `split-clip`, `remove-range`, and
+`batch-replace-range` follow the same play order when slicing a timed clip,
+measuring reversed pieces from the end of the clip's source range while
+preserving exact total coverage across a split.
 
 ### Artifact manifest and content
 

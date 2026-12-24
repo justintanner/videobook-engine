@@ -650,14 +650,15 @@ function applySplit(
     durationFrames: rightFrames,
   };
   if (clip.source.kind === "timed") {
+    const timed = clip as TimedSequenceClip;
     const exactTicks =
-      (clip.source.range.durationTicks * leftFrames) / clip.durationFrames;
+      (timed.source.range.durationTicks * leftFrames) / timed.durationFrames;
     const leftTicks = Math.floor(exactTicks);
     // On a source whose tick resolution is coarser than the sequence frame
     // rate (for example a 1/25 time base in a 30 fps sequence), a split
     // near the clip edge can floor to an empty slice. Refuse with a typed
     // error instead of failing later in projection validation.
-    if (leftTicks === 0 || clip.source.range.durationTicks - leftTicks === 0) {
+    if (leftTicks === 0 || timed.source.range.durationTicks - leftTicks === 0) {
       throw new EngineFault({
         code: "INVALID_RANGE",
         message:
@@ -674,16 +675,16 @@ function applySplit(
       });
     }
     left.source = {
-      ...clip.source,
-      range: { ...clip.source.range, durationTicks: leftTicks },
+      ...timed.source,
+      range: playedSourceRange(timed, 0, leftTicks),
     };
     right.source = {
-      ...clip.source,
-      range: {
-        ...clip.source.range,
-        startTick: clip.source.range.startTick + leftTicks,
-        durationTicks: clip.source.range.durationTicks - leftTicks,
-      },
+      ...timed.source,
+      range: playedSourceRange(
+        timed,
+        leftTicks,
+        timed.source.range.durationTicks,
+      ),
     };
   }
   removeClip(sequence, clip.clipId);
@@ -1157,23 +1158,40 @@ function sliceClip(
     durationFrames,
   };
   if (clip.source.kind === "timed") {
+    const timed = clip as TimedSequenceClip;
     const startTicks = Math.floor(
-      (clip.source.range.durationTicks * offset) / clip.durationFrames,
+      (timed.source.range.durationTicks * offset) / timed.durationFrames,
     );
     const endTicks = Math.floor(
-      (clip.source.range.durationTicks * (offset + durationFrames)) /
-        clip.durationFrames,
+      (timed.source.range.durationTicks * (offset + durationFrames)) /
+        timed.durationFrames,
     );
     sliced.source = {
-      ...clip.source,
-      range: {
-        ...clip.source.range,
-        startTick: clip.source.range.startTick + startTicks,
-        durationTicks: endTicks - startTicks,
-      },
+      ...timed.source,
+      range: playedSourceRange(timed, startTicks, endTicks),
     };
   }
   return sliced;
+}
+
+/**
+ * Maps a playback-order tick interval `[startTicks, endTicks)` inside a timed
+ * clip's source range back to stream ticks. A reversed clip plays backward
+ * from the end of its range, so its offsets are mirrored from there.
+ */
+function playedSourceRange(
+  clip: TimedSequenceClip,
+  startTicks: number,
+  endTicks: number,
+): SourceRange {
+  const { range } = clip.source;
+  return {
+    ...range,
+    startTick: clip.reverse
+      ? sourceRangeEndTick(range) - endTicks
+      : range.startTick + startTicks,
+    durationTicks: endTicks - startTicks,
+  };
 }
 
 /**
