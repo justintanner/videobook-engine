@@ -30,7 +30,9 @@ import {
   normalizeSequenceRange,
   normalizeSourceRange,
   rationalEquals,
+  sequenceFramesToSourceTicks,
   sourceRangeEndTick,
+  sourceTicksToSequenceFrames,
 } from "./mvp-time.js";
 import { EngineContext, resultOf, syncResultOf } from "./context.js";
 import { createSequencesApi } from "./sequences.js";
@@ -578,8 +580,6 @@ function applyTrim(
   mutableTrack(sequence, clip.trackId);
   safeIntegerAtLeast(operation.timelineStartFrame, 0, "Trim timeline start");
   safeIntegerAtLeast(operation.durationFrames, 1, "Trim duration");
-  clip.timelineStartFrame = operation.timelineStartFrame;
-  clip.durationFrames = operation.durationFrames;
   if (operation.sourceRange) {
     if (clip.source.kind !== "timed") {
       throw new EngineFault({
@@ -590,11 +590,16 @@ function applyTrim(
     validateTimedSource(context, clip.source.artifactId, operation.sourceRange);
     clip.source.range = operation.sourceRange;
   } else if (clip.source.kind === "timed") {
-    clip.source.range = resizeTimedRange(
-      clip.source.range,
+    clip.source.range = trimmedSourceRange(
+      context,
+      sequence,
+      clip as TimedSequenceClip,
+      operation.timelineStartFrame,
       operation.durationFrames,
     );
   }
+  clip.timelineStartFrame = operation.timelineStartFrame;
+  clip.durationFrames = operation.durationFrames;
   assertNoForbiddenOverlap(sequence, clip);
 }
 
@@ -1171,14 +1176,78 @@ function sliceClip(
   return sliced;
 }
 
-function resizeTimedRange(
-  range: SourceRange,
+/**
+ * The source a timed clip keeps when a trim names no range. Edges are
+ * measured in play order at the clip's speed: an end trim keeps the in-point,
+ * a start trim keeps the out-point, and a longer clip takes more source from
+ * the stream. A reversed clip plays from the end of its range, so its ticks
+ * are mirrored first.
+ */
+function trimmedSourceRange(
+  context: EngineContext,
+  sequence: Sequence,
+  clip: TimedSequenceClip,
+  timelineStartFrame: number,
   durationFrames: number,
 ): SourceRange {
-  safeIntegerAtLeast(durationFrames, 1, "Trim duration");
+  const { artifactId, range } = clip.source;
+  const streamTicks = validateTimedSource(
+    context,
+    artifactId,
+    range,
+  ).duration_ticks;
+  // Timeline frames per second of source, which folds the speed into one rate.
+  const sourceFrameRate = normalizeRational({
+    numerator: sequence.frameRate.numerator * clip.speed.denominator,
+    denominator: sequence.frameRate.denominator * clip.speed.numerator,
+  });
+  const playedIn = clip.reverse
+    ? streamTicks - sourceRangeEndTick(range)
+    : range.startTick;
+  const playedOut = playedIn + range.durationTicks;
+  const ticksIn = (frames: number): number =>
+    sequenceFramesToSourceTicks(frames, sourceFrameRate, range.timeBase);
+  // A partly covered frame still counts as available.
+  const framesIn = (ticks: number): number =>
+    sourceTicksToSequenceFrames(
+      ticks,
+      range.timeBase,
+      sourceFrameRate,
+      "ceil",
+    );
+
+  const startOffset = timelineStartFrame - clip.timelineStartFrame;
+  const endOffset = startOffset + durationFrames;
+  const framesBefore = framesIn(playedIn);
+  if (-startOffset > framesBefore) {
+    throw new EngineFault({
+      code: "INVALID_RANGE",
+      message: `Trim starts ${-startOffset} frames earlier, but the source has only ${framesBefore} frames before this clip`,
+    });
+  }
+  const keptTicks = ticksIn(durationFrames);
+  // Measure from the edge that stays, so repeated trims never build up
+  // rounding on it.
+  const cutIn =
+    endOffset === clip.durationFrames
+      ? playedIn + ticksIn(clip.durationFrames) - keptTicks
+      : playedIn +
+        Math.sign(startOffset) * ticksIn(Math.abs(startOffset));
+  const newIn = Math.max(0, cutIn);
+  const endsLater = endOffset > clip.durationFrames;
+  const framesAfter = framesIn(streamTicks - playedIn);
+  if (newIn >= streamTicks || (endsLater && endOffset > framesAfter)) {
+    throw new EngineFault({
+      code: "INVALID_RANGE",
+      message: `Trim ends ${endOffset} frames after the clip's current start, but the source has only ${framesAfter} frames from there`,
+    });
+  }
+  const lastOut = endsLater || newIn >= playedOut ? streamTicks : playedOut;
+  const newOut = Math.min(Math.max(cutIn + keptTicks, newIn + 1), lastOut);
   return {
     ...range,
-    durationTicks: Math.min(range.durationTicks, durationFrames),
+    startTick: clip.reverse ? streamTicks - newOut : newIn,
+    durationTicks: newOut - newIn,
   };
 }
 

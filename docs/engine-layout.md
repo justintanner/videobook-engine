@@ -730,6 +730,14 @@ transition, and caption operations. `getAtRevision()` projects the sequence
 tables at a Dolt revision. The full contract types live in
 [`src/mvp-contracts.ts`](../src/mvp-contracts.ts).
 
+A `trim-clip` operation may name the `sourceRange` the clip should play. When
+it does not, the engine derives the range for a timed clip from the sequence
+frame rate, the stream time base, and the clip's speed. An end trim keeps the
+in-point, a start trim keeps the out-point, and a longer clip takes more
+source. A reversed clip plays from the end of its range, so the same rules
+apply from that end. A trim that needs source past either end of the stream
+returns `INVALID_RANGE`.
+
 ### Artifact manifest and content
 
 ```ts

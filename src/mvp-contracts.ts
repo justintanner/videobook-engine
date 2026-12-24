@@ -369,6 +369,11 @@ export interface TrimClipOperation {
   clipId: string;
   timelineStartFrame: number;
   durationFrames: number;
+  /**
+   * The source the trimmed clip plays. When omitted for a timed clip, the
+   * engine derives it from the sequence frame rate, the stream time base, and
+   * the clip's speed and direction, and refuses a trim past the stream's ends.
+   */
   sourceRange?: SourceRange;
 }
 
