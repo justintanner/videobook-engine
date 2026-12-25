@@ -49,6 +49,30 @@ The packed archive installs in a clean project and passes the browser exports,
 packaged text search, the full-catalog, runtime, index and job-ID probes, a
 single Sharp resolution and a runtime audit with zero findings.
 
+### Publication
+
+[`videobook-engine@6.0.0`](https://www.npmjs.com/package/videobook-engine/v/6.0.0)
+is published as npm `latest` from source
+`8a4cd843dcd7cea549f191cba3819bc3dbda8b73`, tagged `v6.0.0`.
+
+The registry archive is byte-identical to the tested package: 1,860,945 bytes,
+SHA256 `3d59a79182898152aa1ba7e5f372210f3980f611a7e2e81195a5d8ffc32b95d5`, npm
+integrity
+`sha512-LETnxUucvsGJgI8hAB8CN89sRznO370U8l4dkzfrSGOUCybDYF7znRD+9Bpmf2m0zsivmJ6bMbGP5IcggyKHhw==`.
+
+A clean public registry install with no token in the environment and an empty
+npm cache passes the browser exports, tags, text search and reopen, remote
+checksums, README usage, the full-catalog, runtime, index and job-ID probes, a
+single Sharp resolution and a zero-vulnerability runtime audit.
+
+Videobook pinned to this release passes its suite the way its CI runs it, 8,889
+tests in 688 files, with lint, test types, the dead-code check and both builds,
+on macOS.
+
+The release was published from a local checkout before its source was pushed,
+so no CI run preceded publication. The checks in this section and the one above
+ran locally on macOS, and the Windows archive job had not run.
+
 ## December 2 tar 8 upgrade (5.9.4)
 
 Engine 5.9.4 moves its exact `tar` pin from 7.5.22 to 8.0.5. On December 2 a
