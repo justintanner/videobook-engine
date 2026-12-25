@@ -70,8 +70,11 @@ tests in 688 files, with lint, test types, the dead-code check and both builds,
 on macOS.
 
 The release was published from a local checkout before its source was pushed,
-so no CI run preceded publication. The checks in this section and the one above
-ran locally on macOS, and the Windows archive job had not run.
+so no CI run preceded publication, and the checks above ran locally on macOS.
+After the push,
+[Node 22/24 CI](https://github.com/justintanner/videobook-engine/actions/runs/51705321889)
+passes for `d1bf586`, which adds only this record to the release source,
+including the Windows archive job.
 
 ## December 2 tar 8 upgrade (5.9.4)
 
