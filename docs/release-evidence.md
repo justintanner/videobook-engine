@@ -9,6 +9,46 @@ This is an assessment of the requirements in
 Beads contains the work assignments and current status; this report records
 the evidence and its limits at these revisions.
 
+## December 25 plain text search (6.0.0)
+
+Engine 6.0.0 replaces model search with plain text search. `engine.similarity`
+and `engine.temporalSearch` are removed, with the CLIP, CLAP and text models,
+the model workers, provider download consent and the USearch vector index. The
+new `engine.search` indexes text the application supplies (transcripts,
+on-screen text, descriptions and metadata) and matches a query against that
+text and the artifact labels, newest artifact first. [Search](search.md)
+describes it. This is a major version because exports were removed; the rest of
+the public API is unchanged.
+
+The runtime dependencies `usearch` 2.26.0 and `onnxruntime-node` 1.29.0 are
+gone, and the build no longer bundles `@huggingface/transformers` 4.2.0.
+`package-lock.json` goes from 240 packages to 201, and from 56 to 36 outside
+development. Search downloads nothing, reads no model files and makes no
+network request.
+
+Schema 28, the archive format and DoltLite 0.51.1 are unchanged, and no
+versioned data migrates. `src/book-archive.ts` is the same file as in 5.9.4.
+Search state is local-only:
+
+- Opening a catalog drops the eleven runtime tables of the old vector and
+  temporal indexes and deletes the saved graphs under `data/runtime-search/`.
+  They were never versioned, so no revision is created.
+- The text index lives in `runtime_search_artifacts` and `runtime_search_text`.
+  A book from an earlier release has no text index until the application indexes
+  its artifacts again; `engine.search.coverage()` reports `not-indexed` until
+  then.
+
+On December 25 the release source passes typecheck, lint and build on macOS, and
+on both Node 22.17.1 and Node 24.22.3 the functional suite passes 475 tests in
+52 files and the edit transaction file passes all 10 of its tests, run the way
+CI runs them. The archive file passes all 12 of its tests. Eleven of the
+functional tests are the new `tests/search.test.ts`. The suite no longer has
+optional model cases, so nothing is skipped.
+
+The packed archive installs in a clean project and passes the browser exports,
+packaged text search, the full-catalog, runtime, index and job-ID probes, a
+single Sharp resolution and a runtime audit with zero findings.
+
 ## December 2 tar 8 upgrade (5.9.4)
 
 Engine 5.9.4 moves its exact `tar` pin from 7.5.22 to 8.0.5. On December 2 a
