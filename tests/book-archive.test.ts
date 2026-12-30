@@ -1,7 +1,7 @@
 import { mkdtemp, readFile, rm, writeFile, mkdir, symlink, access, readdir, readlink, realpath, copyFile } from "node:fs/promises";
-import { createHash } from "node:crypto";
+import { createHash, randomBytes } from "node:crypto";
 import { tmpdir } from "node:os";
-import { setImmediate as nextTurn } from "node:timers/promises";
+import { setImmediate as nextTurn, setTimeout as delay } from "node:timers/promises";
 import { isAbsolute, join, relative, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import { create as tarCreate } from "tar";
@@ -94,6 +94,22 @@ describe("portable book archives", () => {
     expect(restored.head).toBe(manifest.head);
     const [artifact] = restored.artifacts.list();
     expect(value(await restored.files.read(artifact!.artifactId, "note.txt")).toString()).toBe("Written with videobook-engine 5.9.3\n");
+  });
+
+  it("restores a book packed by videobook-engine 6.0.0 with tar 8.0.5", async () => {
+    const archive = fileURLToPath(new URL("./fixtures/book-6.0.0-tar-8.0.5.tar.gz", import.meta.url));
+    const root = await mkdtemp(join(tmpdir(), "archive-compat-"));
+    roots.push(root);
+    const target = join(root, "restored");
+    const manifest = await restoreBookArchive(archive, target);
+    expect(manifest.engineVersion).toBe("6.0.0");
+    const restored = createEngine({ rootDir: target });
+    engines.push(restored);
+    await restored.ready;
+    expect(restored.book.get().name).toBe("archive-compatibility");
+    expect(restored.head).toBe(manifest.head);
+    const [artifact] = restored.artifacts.list();
+    expect(value(await restored.files.read(artifact!.artifactId, "note.txt")).toString()).toBe("Written with videobook-engine 6.0.0\n");
   });
 
   it("keeps reads available and serializes edits behind a live snapshot", async () => {
@@ -251,6 +267,68 @@ describe("portable book archives", () => {
     await expect(restoreBookArchive(archive, join(root, "cancelled"), { signal: controller.signal })).rejects.toThrow();
     await expect(access(join(root, "cancelled.tar.gz"))).rejects.toThrow();
     await expect(access(join(root, "cancelled"))).rejects.toThrow();
+  });
+
+  it("cancels mid-restore cleanly without leaving the target directory", async () => {
+    const { root, engine, artifact } = await fixture();
+    // Write 4 x 4 MiB moderately compressible objects (~512 KiB gzipped) so both
+    // the compressed stream and decompressed output span many blocks.
+    for (let i = 0; i < 4; i++) {
+      const chunks = Array.from({ length: 64 }, (_, j) =>
+        Buffer.concat([randomBytes(2048), Buffer.alloc(62 * 1024, (i * 64 + j) & 0xff)]));
+      value(await engine.files.write(artifact.artifactId, `chunk-${i}.bin`, Buffer.concat(chunks)));
+    }
+    const saved = await snapshot(engine);
+    const archive = join(root, "large.tar.gz");
+    const packed = await packBookArchive(saved.rootDir, archive);
+    expect(packed.size).toBeGreaterThan(256 * 1024);
+
+    for (let attempt = 0; attempt < 5; attempt++) {
+      const controller = new AbortController();
+      const target = join(root, `aborted-${attempt}`);
+      let settled = false;
+      let abortedWhileReading = false;
+      const restoring = restoreBookArchive(archive, target, { signal: controller.signal }).finally(() => { settled = true; });
+      const watcher = (async () => {
+        while (!settled) {
+          try {
+            await access(join(target, "manifest.json"));
+            abortedWhileReading = true;
+            controller.abort(new Error("cancelled mid-restore"));
+            return;
+          } catch {
+            await nextTurn();
+          }
+        }
+      })();
+      await expect(restoring).rejects.toThrow();
+      await watcher;
+      expect(abortedWhileReading).toBe(true);
+      await expect(access(target)).rejects.toThrow();
+    }
+    // Allow any late asynchronous zlib callbacks to settle before finishing.
+    await delay(25);
+  });
+
+  it("rejects a gzip archive truncated in the middle without leaving the target directory", async () => {
+    const { root, engine, artifact } = await fixture();
+    for (let i = 0; i < 2; i++) {
+      const chunks = Array.from({ length: 32 }, (_, j) =>
+        Buffer.concat([randomBytes(2048), Buffer.alloc(62 * 1024, (i * 32 + j) & 0xff)]));
+      value(await engine.files.write(artifact.artifactId, `part-${i}.bin`, Buffer.concat(chunks)));
+    }
+    const saved = await snapshot(engine);
+    const archive = join(root, "full.tar.gz");
+    const packed = await packBookArchive(saved.rootDir, archive);
+    expect(packed.size).toBeGreaterThan(128 * 1024);
+
+    const bytes = await readFile(archive);
+    const truncated = join(root, "truncated.tar.gz");
+    await writeFile(truncated, bytes.subarray(0, Math.floor(bytes.length / 2)));
+    const target = join(root, "truncated-target");
+    await expect(restoreBookArchive(truncated, target)).rejects.toThrow();
+    await expect(access(target)).rejects.toThrow();
+    await delay(25);
   });
 });
 
