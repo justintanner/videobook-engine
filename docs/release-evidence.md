@@ -9,6 +9,71 @@ This is an assessment of the requirements in
 Beads contains the work assignments and current status; this report records
 the evidence and its limits at these revisions.
 
+## December 31 tar 8.2.3 (6.0.1)
+
+Engine 6.0.1 moves its exact `tar` pin from 8.0.5 to 8.2.3. No file under `src`
+changed since 6.0.0. On December 31 a runtime audit of a clean install of the
+published 6.0.0 package reports eight `tar` advisories: two high, two moderate and
+four low. All are fixed in 8.2.1 or later. Consumers get `tar` only through this
+pin.
+
+One of the two high advisories, GHSA-qxp6-2fh7-hvwj, is real for a consumer of
+portable book archives. `restoreBookArchive` reads the archive through an abortable
+file stream. With `tar` 8.0.5, a cancel in the middle of a restore can make zlib
+deliver one more block after the stream has closed, and the exception from that
+event handler (`ERR_INVALID_STATE`) ends the process. A `try`/`catch` around the
+restore does not see it. On December 31 the same script cancelled restores of one
+archive in the middle, up to 20 times, with every call guarded:
+
+- The published 6.0.0 package (with `tar` 8.0.5) ended the process with that
+  exception on the fifth cancel.
+- This build (with `tar` 8.2.3) rejected all 20 restores, removed every target
+  directory and exited normally.
+
+The other high advisory, GHSA-q6pp-gp3x-fc7h, has no effect here: inspection copies
+only the manifest bytes and never reads the buffer behind them. The symlink
+advisory, GHSA-4fq2-59rh-c7cw, cannot be reached, because inspect and restore refuse
+every entry that is not a plain file.
+
+Two tests are new in `tests/book-archive.test.ts`. One cancels a restore while the
+archive is being read; it fails on `tar` 8.0.5 with the uncaught exception and passes
+on 8.2.3. The other restores a gzip archive cut off in the middle; inspection
+rejects it before a target directory exists, on both versions.
+
+Archive format 1 is unchanged, and archives cross the upgrade in both directions:
+
+- `tests/fixtures/book-6.0.0-tar-8.0.5.tar.gz` was written by engine 6.0.0 with `tar`
+  8.0.5. A test restores it under the new code, reopens it and reads its file. The
+  5.9.3 fixture, written with `tar` 7.5.22, still restores.
+- On December 31, the published 6.0.0 package (with `tar` 8.0.5) and this build
+  (with `tar` 8.2.3) each wrote a book whose file had two revisions, and each read
+  the other's archive. Inspect and restore returned the same manifest, and the
+  reopened book kept its ID, name and creation time, its head, its three revisions
+  and the file's latest bytes.
+
+`package-lock.json` also moves `semver` from 7.8.5 to 7.8.6. It comes in through
+`sharp`, whose range already gives a new install 7.8.6, so this changes only the
+engine's own checkout. No other version moved. A clean install has 11 packages, as
+6.0.0 does, and its runtime audit goes from two vulnerable packages (`tar` and,
+through it, `videobook-engine`) to none.
+
+The public API, the stored format and schema 28 are unchanged, no migration runs,
+and DoltLite stays at 0.51.1.
+
+Implementation commit `5180362` passes
+[Node 22/24 CI](https://github.com/justintanner/videobook-engine/actions/runs/52705736364),
+including the Windows archive job. Locally on Node 24, typecheck, lint and build
+pass. The functional suite without the migration file passes 459 tests in 51 files,
+which include all 15 archive tests, and the edit transaction file passes all 10 of
+its tests. The migration file passes 18 of its 19 tests.
+
+The remaining one, the large v4 catalog migration, did not finish within its
+60-second limit on the shared worker, at a load of 7 to 12 on 10 cores: it took 69
+seconds beside one other test process and passed the limit by 0.1 seconds when run
+alone. It passes in that CI run with its limit unchanged. In a paired run with the
+limit raised to 240 seconds in a temporary copy, it passed in 91 seconds on this
+build and in 91 seconds on unchanged 6.0.0.
+
 ## December 25 plain text search (6.0.0)
 
 Engine 6.0.0 replaces model search with plain text search. `engine.similarity`
