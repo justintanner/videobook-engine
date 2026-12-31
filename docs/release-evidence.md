@@ -74,6 +74,34 @@ alone. It passes in that CI run with its limit unchanged. In a paired run with t
 limit raised to 240 seconds in a temporary copy, it passed in 91 seconds on this
 build and in 91 seconds on unchanged 6.0.0.
 
+### Publication
+
+[`videobook-engine@6.0.1`](https://www.npmjs.com/package/videobook-engine/v/6.0.1)
+is published as npm `latest` from source
+`d2446c1673164e58da34c3d2c049561aab8af9d5`, tagged `v6.0.1`.
+[Node 22/24 CI](https://github.com/justintanner/videobook-engine/actions/runs/52892308613)
+passes for that exact source on its first attempt, including the large v4 catalog
+migration and the Windows archive job. While it ran, that migration test also passed
+on the shared worker, alone and within its 60-second limit, in 52 seconds.
+
+The registry archive is byte-identical to the tested package: 1,862,347 bytes,
+SHA256 `af226627435fb7ad9a63fffdf95eaa953aabc0639b75bb9f2d09e0938a120f9e`, npm
+integrity
+`sha512-5/N3/Oj+ygeJOdwJPj8Pgg4rPNL5/j3za5E1EXnb32CJwEe6EYLrRlwL025XxMrfxoY/PjdZf0WKLrHy64aKQg==`.
+Against the registry 6.0.0 archive it differs only in this document and in
+`package.json`, which changes the version and the `tar` pin.
+
+A clean public registry install with no token in the environment and an empty npm
+cache passes the browser exports, tags, text search and reopen, remote checksums,
+README usage, the full-catalog, runtime, index and job-ID probes, a single Sharp
+resolution and a zero-vulnerability runtime audit. A separate install of
+`videobook-engine@6.0.1` from the registry, also with an empty cache, has 11
+packages, resolves `tar` 8.2.3 and has a runtime audit with zero findings. With that
+install, the archive exchange with 6.0.0 passes again in both directions, and 20
+restores cancelled in the middle are all rejected without ending the process.
+
+The dist-tag `release-check`, described under 5.9.4, still points at 5.9.3.
+
 ## December 25 plain text search (6.0.0)
 
 Engine 6.0.0 replaces model search with plain text search. `engine.similarity`
